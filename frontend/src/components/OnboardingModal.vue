@@ -87,7 +87,7 @@ const isIos = computed(() => {
           Empezar
         </button>
         <a
-          href="/perolgo-explicativo.mp4"
+          href="/perolgo-promo.mp4"
           target="_blank"
           rel="noopener"
           class="btn btn-ghost btn-sm onboarding-video-link"
