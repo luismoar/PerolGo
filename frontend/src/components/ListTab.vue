@@ -229,7 +229,9 @@ function handleQuickAdd() {
 
 function handleTogglePurchased(item: ListItem) {
   if (selectMode.value) {
-    toggleSelectItem(item.id)
+    if (!item.purchased) {
+      toggleSelectItem(item.id)
+    }
     return
   }
   if (item.purchased) {
@@ -241,7 +243,9 @@ function handleTogglePurchased(item: ListItem) {
 
 function handleRowClick(item: ListItem) {
   if (selectMode.value) {
-    toggleSelectItem(item.id)
+    if (!item.purchased) {
+      toggleSelectItem(item.id)
+    }
   } else {
     openModal(item, 'edit')
   }
@@ -367,7 +371,7 @@ function deleteFromModal() {
       </div>
 
       <button
-        v-if="event.items.length > 0"
+        v-if="pendingCount > 0 || selectMode"
         type="button"
         class="btn btn-sm"
         :class="selectMode ? 'btn-accent' : 'btn-secondary'"
@@ -389,9 +393,10 @@ function deleteFromModal() {
         :key="item.id"
         class="card item-row"
         :class="{
-          purchased: item.purchased && !selectMode,
-          'selectable-row': true,
-          selected: selectMode && isSelected(item.id),
+          purchased: item.purchased,
+          'selectable-row': !selectMode || !item.purchased,
+          'select-disabled': selectMode && item.purchased,
+          selected: selectMode && !item.purchased && isSelected(item.id),
         }"
         @click="handleRowClick(item)"
       >
@@ -399,12 +404,15 @@ function deleteFromModal() {
           type="button"
           class="check-btn"
           :class="{
-            checked: selectMode ? isSelected(item.id) : item.purchased,
-            'select-check': selectMode,
+            checked: selectMode && !item.purchased ? isSelected(item.id) : item.purchased,
+            'select-check': selectMode && !item.purchased,
           }"
+          :disabled="selectMode && item.purchased"
           :aria-label="
             selectMode
-              ? `Seleccionar ${item.title}`
+              ? item.purchased
+                ? `${item.title} ya está comprado`
+                : `Seleccionar ${item.title}`
               : item.purchased
                 ? `Marcar ${item.title} como pendiente`
                 : `Marcar ${item.title} como comprado`
@@ -412,7 +420,7 @@ function deleteFromModal() {
           @click.stop="handleTogglePurchased(item)"
         >
           <svg
-            v-if="selectMode ? isSelected(item.id) : item.purchased"
+            v-if="selectMode && !item.purchased ? isSelected(item.id) : item.purchased"
             width="14"
             height="14"
             viewBox="0 0 20 20"
@@ -451,19 +459,17 @@ function deleteFromModal() {
           </div>
         </div>
 
-        <template v-if="!selectMode">
-          <span v-if="item.purchased" class="item-amount">
-            {{ formatCurrency(item.amount_cents, event.currency) }}
-          </span>
-          <button
-            v-else
-            type="button"
-            class="btn btn-secondary btn-sm"
-            @click.stop="openModal(item, 'purchase')"
-          >
-            Comprar
-          </button>
-        </template>
+        <span v-if="item.purchased" class="item-amount">
+          {{ formatCurrency(item.amount_cents, event.currency) }}
+        </span>
+        <button
+          v-else-if="!selectMode"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          @click.stop="openModal(item, 'purchase')"
+        >
+          Comprar
+        </button>
       </div>
     </div>
 

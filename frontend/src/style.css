@@ -971,6 +971,15 @@ button {
   cursor: pointer;
 }
 
+.select-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.select-disabled .check-btn {
+  cursor: not-allowed;
+}
+
 .selectable-row.selected {
   border-color: var(--primary);
   background: #f2f7f4;
