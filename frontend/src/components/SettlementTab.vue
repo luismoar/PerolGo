@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { EventDetail, SettlementPayment, SettlementResponse, TransferInstruction } from '../types'
 import {
+  buildExpenseList,
   buildShareSummary,
   formatCurrency,
   getInitials,
@@ -46,8 +47,13 @@ const showExpenseModal = ref(false)
 const expTitle = ref('')
 const expAmount = ref('')
 const expPaidById = ref('')
+const expError = ref('')
 const expSplitMode = ref<'all' | 'custom'>('all')
 const expSplitIds = ref<number[]>([])
+
+const expenseList = computed(() =>
+  buildExpenseList(props.event.items, props.event.participants),
+)
 
 function toggleExpand(participantId: number) {
   expandedParticipantId.value = expandedParticipantId.value === participantId ? null : participantId
@@ -73,6 +79,7 @@ function openExpenseModal() {
   expTitle.value = ''
   expAmount.value = ''
   expPaidById.value = ''
+  expError.value = ''
   expSplitMode.value = 'all'
   expSplitIds.value = []
   showExpenseModal.value = true
@@ -88,6 +95,11 @@ function submitDirectExpense() {
   const title = expTitle.value.trim()
   const amount = parseEuroToCents(expAmount.value)
   if (!title || amount <= 0) return
+  if (!expPaidById.value) {
+    expError.value = 'El pagador es obligatorio.'
+    return
+  }
+  expError.value = ''
   const splitPayload =
     expSplitMode.value === 'custom' &&
     expSplitIds.value.length > 0 &&
@@ -99,7 +111,7 @@ function submitDirectExpense() {
     title,
     category: 'Varios',
     purchased: true,
-    paid_by_id: expPaidById.value ? Number(expPaidById.value) : null,
+    paid_by_id: Number(expPaidById.value),
     amount_cents: amount,
     split_between_ids: splitPayload,
   })
@@ -287,6 +299,37 @@ function submitDirectExpense() {
           </div>
         </div>
       </section>
+
+      <!-- Registered Expenses (Tickets & Direct) -->
+      <section v-if="expenseList.length > 0" class="card section-card">
+        <div class="section-header">
+          <h2 class="section-title">Gastos</h2>
+          <small style="color: var(--text-soft); font-size: 0.78rem">
+            {{ expenseList.length }} {{ expenseList.length === 1 ? 'gasto' : 'gastos' }}
+          </small>
+        </div>
+
+        <div class="expense-list">
+          <div v-for="exp in expenseList" :key="exp.key" class="expense-row">
+            <div class="expense-info">
+              <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
+                {{ getInitials(exp.payer_name) }}
+              </span>
+              <div class="expense-meta">
+                <span class="expense-title">{{ exp.label }}</span>
+                <span class="expense-sub">
+                  Pagó {{ exp.payer_name }}
+                  <template v-if="exp.is_group"> · Ticket ({{ exp.item_count }} art.)</template>
+                  <template v-else-if="exp.is_direct"> · Directo</template>
+                </span>
+              </div>
+            </div>
+            <span class="expense-amount">
+              {{ formatCurrency(exp.amount_cents, settlement.currency) }}
+            </span>
+          </div>
+        </div>
+      </section>
     </template>
 
     <!-- Direct Expense Modal -->
@@ -320,13 +363,20 @@ function submitDirectExpense() {
             />
           </div>
           <div class="field">
-            <label for="exp-paid-by">Pagado por</label>
-            <select id="exp-paid-by" v-model="expPaidById" class="select">
+            <label for="exp-paid-by">Pagado por *</label>
+            <select
+              id="exp-paid-by"
+              v-model="expPaidById"
+              class="select"
+              :class="{ 'select-error': expError }"
+              @change="expError = ''"
+            >
               <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>
             </select>
+            <p v-if="expError" class="field-error" role="alert">{{ expError }}</p>
           </div>
         </div>
 

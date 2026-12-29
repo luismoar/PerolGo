@@ -58,6 +58,7 @@ const formQuantity = ref('')
 const formNotes = ref('')
 const formAssignedId = ref('')
 const formPaidById = ref('')
+const formError = ref('')
 const formAmount = ref('')
 const formPurchased = ref(false)
 const formSplitMode = ref<'all' | 'custom'>('all')
@@ -68,6 +69,7 @@ const selectedIds = ref<number[]>([])
 const showBulkModal = ref(false)
 const bulkAmount = ref('')
 const bulkPaidById = ref('')
+const bulkError = ref('')
 const bulkLabel = ref('')
 const bulkSplitMode = ref<'all' | 'custom'>('all')
 const bulkSplitIds = ref<number[]>([])
@@ -181,6 +183,7 @@ function openBulkModal() {
   }
   const firstWithPayer = selectedItems.value.find((i) => i.paid_by_id)
   bulkPaidById.value = firstWithPayer?.paid_by_id ? String(firstWithPayer.paid_by_id) : ''
+  bulkError.value = ''
   bulkAmount.value = ''
   bulkLabel.value = ''
   bulkSplitMode.value = 'all'
@@ -190,9 +193,14 @@ function openBulkModal() {
 
 function submitBulkPurchase() {
   if (selectedIds.value.length === 0) return
+  if (!bulkPaidById.value) {
+    bulkError.value = 'El pagador es obligatorio.'
+    return
+  }
+  bulkError.value = ''
   emit('bulkPurchase', {
     item_ids: [...selectedIds.value],
-    paid_by_id: bulkPaidById.value ? Number(bulkPaidById.value) : null,
+    paid_by_id: Number(bulkPaidById.value),
     amount_cents: parseEuroToCents(bulkAmount.value),
     group_label: bulkLabel.value.trim(),
     split_between_ids: resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value),
@@ -244,6 +252,7 @@ function openModal(item: ListItem, mode: 'purchase' | 'edit') {
   formNotes.value = item.notes
   formAssignedId.value = item.assigned_to_id ? String(item.assigned_to_id) : ''
   formPaidById.value = item.paid_by_id ? String(item.paid_by_id) : ''
+  formError.value = ''
   formAmount.value = centsToInputValue(item.amount_cents)
   formPurchased.value = mode === 'purchase' ? true : item.purchased
 
@@ -259,17 +268,24 @@ function openModal(item: ListItem, mode: 'purchase' | 'edit') {
 
 function closeModal() {
   modalItem.value = null
+  formError.value = ''
 }
 
 function submitModal() {
   if (!modalItem.value) return
+  const isPurchased = modalMode.value === 'purchase' ? true : formPurchased.value
+  if (isPurchased && !formPaidById.value) {
+    formError.value = 'El pagador es obligatorio.'
+    return
+  }
+  formError.value = ''
   emit('updateItem', modalItem.value.id, {
     title: formTitle.value.trim() || modalItem.value.title,
     category: formCategory.value,
     quantity: formQuantity.value.trim(),
     notes: formNotes.value.trim(),
     assigned_to_id: formAssignedId.value ? Number(formAssignedId.value) : null,
-    purchased: modalMode.value === 'purchase' ? true : formPurchased.value,
+    purchased: isPurchased,
     paid_by_id: formPaidById.value ? Number(formPaidById.value) : null,
     amount_cents: parseEuroToCents(formAmount.value),
     split_between_ids: resolveSplitPayload(formSplitMode.value, formSplitIds.value),
@@ -509,13 +525,20 @@ function confirmDeleteItem() {
             />
           </div>
           <div class="field">
-            <label for="bulk-paid-by">Pagado por</label>
-            <select id="bulk-paid-by" v-model="bulkPaidById" class="select">
+            <label for="bulk-paid-by">Pagado por *</label>
+            <select
+              id="bulk-paid-by"
+              v-model="bulkPaidById"
+              class="select"
+              :class="{ 'select-error': bulkError }"
+              @change="bulkError = ''"
+            >
               <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>
             </select>
+            <p v-if="bulkError" class="field-error" role="alert">{{ bulkError }}</p>
           </div>
         </div>
 
@@ -603,13 +626,22 @@ function confirmDeleteItem() {
             />
           </div>
           <div class="field">
-            <label for="edit-paid-by">Pagado por</label>
-            <select id="edit-paid-by" v-model="formPaidById" class="select">
+            <label for="edit-paid-by">
+              Pagado por{{ modalMode === 'purchase' || formPurchased ? ' *' : '' }}
+            </label>
+            <select
+              id="edit-paid-by"
+              v-model="formPaidById"
+              class="select"
+              :class="{ 'select-error': formError }"
+              @change="formError = ''"
+            >
               <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>
             </select>
+            <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
           </div>
         </div>
 

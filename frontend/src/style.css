@@ -1754,6 +1754,71 @@ body:has(.modal-backdrop) {
   justify-content: center;
 }
 
+/* Inline required field validation */
+.field-error {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #b84233;
+}
+
+.select-error {
+  border-color: #b84233;
+  box-shadow: 0 0 0 2px rgba(184, 66, 51, 0.14);
+}
+
+/* Registered expenses list in Settlement tab */
+.expense-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.expense-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.expense-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.expense-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.expense-title {
+  font-weight: 600;
+  font-size: 0.93rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expense-sub {
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.expense-amount {
+  font-weight: 700;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  color: var(--text);
+}
+
 
 
 

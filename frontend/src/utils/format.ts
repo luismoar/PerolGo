@@ -1,4 +1,4 @@
-import type { SettlementResponse, ShareBreakdownItem } from '../types'
+import type { ListItem, Participant, SettlementResponse, ShareBreakdownItem } from '../types'
 
 export function formatCurrency(cents: number, currency = 'EUR'): string {
   return new Intl.NumberFormat('es-ES', {
@@ -88,4 +88,80 @@ export function groupBreakdownEntries(entries: ShareBreakdownItem[]): GroupedBre
 
   return result
 }
+
+export interface ExpenseListEntry {
+  key: string
+  label: string
+  payer_name: string
+  payer_color: string
+  amount_cents: number
+  is_group: boolean
+  item_count: number
+  is_direct: boolean
+}
+
+/**
+ * Builds the chronological list of registered expenses: items bought together
+ * in a ticket are collapsed under the ticket title, while single and direct
+ * expenses appear individually with who paid for them.
+ */
+export function buildExpenseList(
+  items: ListItem[],
+  participants: Participant[],
+): ExpenseListEntry[] {
+  const byId = new Map(participants.map((p) => [p.id, p]))
+  const result: ExpenseListEntry[] = []
+  const groupIndex = new Map<string, number>()
+
+  for (const item of items) {
+    if (!item.purchased || item.amount_cents <= 0) continue
+
+    const payer = item.paid_by_id ? byId.get(item.paid_by_id) : undefined
+    const payerName = payer?.name ?? 'Sin asignar'
+    const payerColor = payer?.color ?? '#8a918a'
+
+    const groupId = item.purchase_group_id?.trim()
+    const groupLabel = item.purchase_group_label?.trim()
+    const groupKey = groupId ? `gid:${groupId}` : groupLabel ? `lbl:${groupLabel}` : ''
+
+    if (groupKey) {
+      const existingIdx = groupIndex.get(groupKey)
+      if (existingIdx !== undefined) {
+        result[existingIdx].amount_cents += item.amount_cents
+        result[existingIdx].item_count += 1
+      } else {
+        groupIndex.set(groupKey, result.length)
+        result.push({
+          key: groupKey,
+          label: groupLabel || 'Ticket conjunto',
+          payer_name: payerName,
+          payer_color: payerColor,
+          amount_cents: item.amount_cents,
+          is_group: true,
+          item_count: 1,
+          is_direct: false,
+        })
+      }
+    } else {
+      const isDirect =
+        item.category === 'Varios' &&
+        !item.assigned_to_id &&
+        !item.quantity.trim() &&
+        !item.notes.trim()
+      result.push({
+        key: `item:${item.id}`,
+        label: item.title,
+        payer_name: payerName,
+        payer_color: payerColor,
+        amount_cents: item.amount_cents,
+        is_group: false,
+        item_count: 1,
+        is_direct: isDirect,
+      })
+    }
+  }
+
+  return result
+}
+
 

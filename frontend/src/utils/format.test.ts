@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildExpenseList,
   buildShareSummary,
   centsToInputValue,
   formatCurrency,
@@ -71,6 +72,96 @@ describe('format utilities', () => {
     expect(grouped).toEqual([
       { label: 'Mercadona', amount_cents: 356, is_group: true },
       { label: 'Brugal', amount_cents: 625, is_group: false },
+    ])
+  })
+
+  it('builds expense list grouping tickets and marking direct expenses', () => {
+    const participants = [
+      { id: 1, event_id: 1, name: 'Luis', color: '#3D6B8E', created_at: '' },
+      { id: 2, event_id: 1, name: 'Clara', color: '#3B6E4C', created_at: '' },
+    ]
+    const list = buildExpenseList(
+      [
+        {
+          id: 10,
+          event_id: 1,
+          title: 'Pan',
+          category: 'Comida',
+          quantity: '2',
+          notes: '',
+          assigned_to_id: null,
+          purchased: true,
+          paid_by_id: 1,
+          amount_cents: 250,
+          purchase_group_id: 'g1',
+          purchase_group_label: 'Mercadona',
+          created_at: '',
+        },
+        {
+          id: 11,
+          event_id: 1,
+          title: 'Queso',
+          category: 'Comida',
+          quantity: '',
+          notes: '',
+          assigned_to_id: null,
+          purchased: true,
+          paid_by_id: 1,
+          amount_cents: 505,
+          purchase_group_id: 'g1',
+          purchase_group_label: 'Mercadona',
+          created_at: '',
+        },
+        {
+          id: 12,
+          event_id: 1,
+          title: 'Gasolina',
+          category: 'Varios',
+          quantity: '',
+          notes: '',
+          assigned_to_id: null,
+          purchased: true,
+          paid_by_id: 2,
+          amount_cents: 1500,
+          created_at: '',
+        },
+        {
+          id: 13,
+          event_id: 1,
+          title: 'Pendiente',
+          category: 'Comida',
+          quantity: '',
+          notes: '',
+          assigned_to_id: null,
+          purchased: false,
+          paid_by_id: null,
+          amount_cents: 0,
+          created_at: '',
+        },
+      ],
+      participants,
+    )
+    expect(list).toEqual([
+      {
+        key: 'gid:g1',
+        label: 'Mercadona',
+        payer_name: 'Luis',
+        payer_color: '#3D6B8E',
+        amount_cents: 755,
+        is_group: true,
+        item_count: 2,
+        is_direct: false,
+      },
+      {
+        key: 'item:12',
+        label: 'Gasolina',
+        payer_name: 'Clara',
+        payer_color: '#3B6E4C',
+        amount_cents: 1500,
+        is_group: false,
+        item_count: 1,
+        is_direct: true,
+      },
     ])
   })
 })
