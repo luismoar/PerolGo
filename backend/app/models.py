@@ -68,6 +68,8 @@ class ListItem(SQLModel, table=True):
     purchased: bool = Field(default=False)
     paid_by_id: int | None = Field(default=None, foreign_key="participants.id")
     amount_cents: int = Field(default=0, ge=0)
+    purchase_group_id: str | None = Field(default=None, max_length=24)
+    purchase_group_label: str | None = Field(default=None, max_length=60)
     created_at: datetime = Field(default_factory=utc_now)
 
     event: Event | None = Relationship(back_populates="items")

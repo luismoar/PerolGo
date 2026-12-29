@@ -79,7 +79,16 @@ class ListItemRead(BaseModel):
     purchased: bool
     paid_by_id: int | None
     amount_cents: int
+    purchase_group_id: str | None = None
+    purchase_group_label: str | None = None
     created_at: datetime
+
+
+class BulkPurchaseCreate(BaseModel):
+    item_ids: list[int] = Field(min_length=1)
+    paid_by_id: int | None = None
+    amount_cents: int = Field(ge=0)
+    group_label: str = Field(default="", max_length=60)
 
 
 class EventCreate(BaseModel):

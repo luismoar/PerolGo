@@ -117,3 +117,50 @@ def test_full_event_list_and_settlement_flow(client: TestClient):
     del_event = client.delete(f"/api/events/{event_id}")
     assert del_event.status_code == 204
     assert client.get(f"/api/events/{event_id}").status_code == 404
+
+
+def test_bulk_purchase_splits_total_exactly(client: TestClient):
+    create_res = client.post(
+        "/api/events",
+        json={"name": "Barbacoa", "participants": ["Juan", "Pilar", "Marta"]},
+    )
+    assert create_res.status_code == 201
+    event = create_res.json()
+    eid = event["id"]
+    juan_id = event["participants"][0]["id"]
+
+    ids = []
+    for title in ["Secreto ibérico", "Chorizo", "Morcilla"]:
+        res = client.post(f"/api/events/{eid}/items", json={"title": title, "category": "Comida"})
+        assert res.status_code == 201
+        ids.append(res.json()["id"])
+
+    # Carnicería total = 57.00€ (5700 cents) across 3 items
+    bulk_res = client.post(
+        f"/api/events/{eid}/items/bulk-purchase",
+        json={
+            "item_ids": ids,
+            "paid_by_id": juan_id,
+            "amount_cents": 5700,
+            "group_label": "Carnicería",
+        },
+    )
+    assert bulk_res.status_code == 200
+    updated = bulk_res.json()
+    assert len(updated) == 3
+    assert sum(item["amount_cents"] for item in updated) == 5700
+    assert all(item["purchased"] is True for item in updated)
+    assert all(item["paid_by_id"] == juan_id for item in updated)
+    assert all(item["purchase_group_label"] == "Carnicería" for item in updated)
+    assert len({item["purchase_group_id"] for item in updated}) == 1
+
+    # Settlement matches exact 57€ total (19€ each)
+    settlement = client.get(f"/api/events/{eid}/settlement").json()
+    assert settlement["total_cents"] == 5700
+    assert settlement["average_share_cents"] == 1900
+
+    # Unchecking one item clears its group metadata
+    uncheck = client.patch(f"/api/events/{eid}/items/{ids[0]}", json={"purchased": False})
+    assert uncheck.status_code == 200
+    assert uncheck.json()["purchase_group_id"] is None
+    assert uncheck.json()["purchase_group_label"] is None

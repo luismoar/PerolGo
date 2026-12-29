@@ -201,6 +201,22 @@ async function handleDeleteItem(itemId: number) {
   }
 }
 
+async function handleBulkPurchase(payload: {
+  item_ids: number[]
+  paid_by_id: number | null
+  amount_cents: number
+  group_label?: string
+}) {
+  if (!activeEvent.value) return
+  try {
+    await api.bulkPurchase(activeEvent.value.id, payload)
+    await refreshActiveEvent()
+    notify(`Compra conjunta guardada (${payload.item_ids.length} artículos)`)
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'No se pudo registrar la compra conjunta.', true)
+  }
+}
+
 async function handleAddParticipant(name: string) {
   if (!activeEvent.value) return
   try {
@@ -440,6 +456,7 @@ onMounted(loadEvents)
           @add-item="handleAddItem"
           @update-item="handleUpdateItem"
           @delete-item="handleDeleteItem"
+          @bulk-purchase="handleBulkPurchase"
         />
         <SettlementTab
           v-else-if="activeTab === 'settlement'"

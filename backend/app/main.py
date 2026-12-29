@@ -1,4 +1,5 @@
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from sqlmodel import Session, select
 from .database import create_db_and_tables, engine, get_session
 from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant
 from .schemas import (
+    BulkPurchaseCreate,
     EventCreate,
     EventDetail,
     EventSummary,
@@ -337,11 +339,54 @@ def update_item(
         item.purchased = data["purchased"]
         if item.purchased and item.paid_by_id is None and item.assigned_to_id is not None:
             item.paid_by_id = item.assigned_to_id
+        if not item.purchased:
+            item.purchase_group_id = None
+            item.purchase_group_label = None
 
     session.add(item)
     session.commit()
     session.refresh(item)
     return ListItemRead.model_validate(item)
+
+
+@app.post("/api/events/{event_id}/items/bulk-purchase", response_model=list[ListItemRead])
+def bulk_purchase_items(
+    event_id: int,
+    payload: BulkPurchaseCreate,
+    session: Session = Depends(get_session),
+) -> list[ListItemRead]:
+    _get_event_or_404(session, event_id)
+    _validate_participant_in_event(session, event_id, payload.paid_by_id)
+
+    unique_ids = list(dict.fromkeys(payload.item_ids))
+    items = session.exec(
+        select(ListItem).where(ListItem.event_id == event_id, ListItem.id.in_(unique_ids))  # type: ignore[union-attr]
+    ).all()
+    if len(items) != len(unique_ids):
+        raise HTTPException(
+            status_code=400,
+            detail="Uno o más artículos seleccionados no pertenecen a este evento.",
+        )
+
+    items.sort(key=lambda i: i.id or 0)
+    count = len(items)
+    base_cents = payload.amount_cents // count
+    remainder = payload.amount_cents % count
+    group_id = secrets.token_hex(4).upper()
+    label = payload.group_label.strip() or None
+
+    for idx, item in enumerate(items):
+        item.purchased = True
+        item.paid_by_id = payload.paid_by_id
+        item.amount_cents = base_cents + (1 if idx < remainder else 0)
+        item.purchase_group_id = group_id
+        item.purchase_group_label = label
+        session.add(item)
+
+    session.commit()
+    for item in items:
+        session.refresh(item)
+    return [ListItemRead.model_validate(item) for item in items]
 
 
 @app.delete(

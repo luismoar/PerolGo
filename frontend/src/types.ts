@@ -17,6 +17,8 @@ export interface ListItem {
   purchased: boolean
   paid_by_id: number | null
   amount_cents: number
+  purchase_group_id?: string | null
+  purchase_group_label?: string | null
   created_at: string
 }
 

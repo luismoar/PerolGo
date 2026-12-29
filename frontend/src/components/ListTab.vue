@@ -30,6 +30,14 @@ const emit = defineEmits<{
     },
   ]
   deleteItem: [itemId: number]
+  bulkPurchase: [
+    payload: {
+      item_ids: number[]
+      paid_by_id: number | null
+      amount_cents: number
+      group_label?: string
+    },
+  ]
 }>()
 
 const newTitle = ref('')
@@ -40,6 +48,7 @@ const newAssignedId = ref<string>('')
 const statusFilter = ref<'all' | 'pending' | 'purchased'>('all')
 const search = ref('')
 
+// Single purchase / edit modal
 const modalItem = ref<ListItem | null>(null)
 const modalMode = ref<'purchase' | 'edit'>('purchase')
 const formTitle = ref('')
@@ -51,12 +60,37 @@ const formPaidById = ref('')
 const formAmount = ref('')
 const formPurchased = ref(false)
 
+// Multi-select / collective purchase mode
+const selectMode = ref(false)
+const selectedIds = ref<number[]>([])
+const showBulkModal = ref(false)
+const bulkAmount = ref('')
+const bulkPaidById = ref('')
+const bulkLabel = ref('')
+
 const participantMap = computed(() => {
   const map = new Map<number, { name: string; color: string }>()
   for (const p of props.event.participants) {
     map.set(p.id, { name: p.name, color: p.color })
   }
   return map
+})
+
+const groupTotals = computed(() => {
+  const totals = new Map<string, { total: number; count: number; label: string }>()
+  for (const item of props.event.items) {
+    if (item.purchased && item.purchase_group_id) {
+      const existing = totals.get(item.purchase_group_id) ?? {
+        total: 0,
+        count: 0,
+        label: item.purchase_group_label || 'Compra conjunta',
+      }
+      existing.total += item.amount_cents
+      existing.count += 1
+      totals.set(item.purchase_group_id, existing)
+    }
+  }
+  return totals
 })
 
 const pendingCount = computed(() => props.event.items.filter((i) => !i.purchased).length)
@@ -70,14 +104,89 @@ const filteredItems = computed(() => {
     if (!query) return true
     const assigned = item.assigned_to_id ? participantMap.value.get(item.assigned_to_id)?.name ?? '' : ''
     const payer = item.paid_by_id ? participantMap.value.get(item.paid_by_id)?.name ?? '' : ''
+    const groupLabel = item.purchase_group_label ?? ''
     return (
       item.title.toLowerCase().includes(query) ||
       item.category.toLowerCase().includes(query) ||
       assigned.toLowerCase().includes(query) ||
-      payer.toLowerCase().includes(query)
+      payer.toLowerCase().includes(query) ||
+      groupLabel.toLowerCase().includes(query)
     )
   })
 })
+
+const selectedItems = computed(() =>
+  props.event.items.filter((item) => selectedIds.value.includes(item.id)),
+)
+
+const bulkPreviewPerItem = computed(() => {
+  const count = selectedItems.value.length
+  const total = parseEuroToCents(bulkAmount.value)
+  if (count === 0 || total <= 0) return 0
+  return Math.round(total / count)
+})
+
+const bulkPayerName = computed(() => {
+  if (!bulkPaidById.value) return ''
+  return participantMap.value.get(Number(bulkPaidById.value))?.name ?? ''
+})
+
+function isSelected(id: number): boolean {
+  return selectedIds.value.includes(id)
+}
+
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value
+  selectedIds.value = []
+}
+
+function toggleSelectItem(id: number) {
+  if (isSelected(id)) {
+    selectedIds.value = selectedIds.value.filter((itemId) => itemId !== id)
+  } else {
+    selectedIds.value = [...selectedIds.value, id]
+  }
+}
+
+function openBulkModal() {
+  if (selectedIds.value.length === 0) return
+  if (selectedIds.value.length === 1) {
+    const single = props.event.items.find((i) => i.id === selectedIds.value[0])
+    if (single) {
+      selectMode.value = false
+      selectedIds.value = []
+      openModal(single, 'purchase')
+    }
+    return
+  }
+  const firstWithOwner = selectedItems.value.find((i) => i.paid_by_id || i.assigned_to_id)
+  const defaultPayer =
+    firstWithOwner?.paid_by_id ??
+    firstWithOwner?.assigned_to_id ??
+    props.event.participants[0]?.id ??
+    null
+  bulkPaidById.value = defaultPayer ? String(defaultPayer) : ''
+  bulkAmount.value = ''
+  bulkLabel.value = ''
+  showBulkModal.value = true
+}
+
+function closeBulkModal() {
+  showBulkModal.value = false
+}
+
+function submitBulkPurchase() {
+  if (selectedIds.value.length === 0) return
+  emit('bulkPurchase', {
+    item_ids: [...selectedIds.value],
+    paid_by_id: bulkPaidById.value ? Number(bulkPaidById.value) : null,
+    amount_cents: parseEuroToCents(bulkAmount.value),
+    group_label: bulkLabel.value.trim(),
+  })
+  showBulkModal.value = false
+  selectMode.value = false
+  selectedIds.value = []
+}
 
 function handleQuickAdd() {
   const title = newTitle.value.trim()
@@ -94,10 +203,20 @@ function handleQuickAdd() {
 }
 
 function handleTogglePurchased(item: ListItem) {
+  if (selectMode.value) {
+    toggleSelectItem(item.id)
+    return
+  }
   if (item.purchased) {
     emit('updateItem', item.id, { purchased: false })
   } else {
     openModal(item, 'purchase')
+  }
+}
+
+function handleRowClick(item: ListItem) {
+  if (selectMode.value) {
+    toggleSelectItem(item.id)
   }
 }
 
@@ -137,7 +256,7 @@ function submitModal() {
 </script>
 
 <template>
-  <div>
+  <div :class="{ 'has-bulk-bar': selectMode }">
     <!-- Quick Add -->
     <form class="card quick-add" @submit.prevent="handleQuickAdd">
       <div class="quick-add-grid">
@@ -175,7 +294,7 @@ function submitModal() {
       </div>
     </form>
 
-    <!-- Filters -->
+    <!-- Filters & Multi-select toggle -->
     <div class="filter-bar">
       <div class="filter-pills">
         <button
@@ -203,12 +322,28 @@ function submitModal() {
           Comprados ({{ purchasedCount }})
         </button>
       </div>
-      <input
-        v-model="search"
-        class="input filter-search"
-        type="search"
-        placeholder="Buscar artículo o persona..."
-      />
+
+      <div class="filter-controls">
+        <input
+          v-model="search"
+          class="input filter-search"
+          type="search"
+          placeholder="Buscar artículo o persona..."
+        />
+        <button
+          v-if="event.items.length > 0"
+          type="button"
+          class="btn btn-sm"
+          :class="selectMode ? 'btn-accent' : 'btn-secondary'"
+          @click="toggleSelectMode"
+        >
+          {{ selectMode ? 'Cancelar selección' : 'Seleccionar varios' }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="selectMode" class="select-hint">
+      Marca todos los artículos de un mismo ticket (por ejemplo, todo lo de la <strong>carnicería</strong>) y pulsa <strong>Poner precio conjunto</strong>.
     </div>
 
     <!-- Items -->
@@ -222,18 +357,50 @@ function submitModal() {
         v-for="item in filteredItems"
         :key="item.id"
         class="card item-row"
-        :class="{ purchased: item.purchased }"
+        :class="{
+          purchased: item.purchased && !selectMode,
+          'selectable-row': selectMode,
+          selected: selectMode && isSelected(item.id),
+        }"
+        @click="handleRowClick(item)"
       >
         <button
           type="button"
           class="check-btn"
-          :class="{ checked: item.purchased }"
-          :title="item.purchased ? 'Marcar como pendiente' : 'Marcar como comprado'"
-          :aria-label="item.purchased ? `Marcar ${item.title} como pendiente` : `Marcar ${item.title} como comprado`"
-          @click="handleTogglePurchased(item)"
+          :class="{
+            checked: selectMode ? isSelected(item.id) : item.purchased,
+            'select-check': selectMode,
+          }"
+          :title="
+            selectMode
+              ? 'Seleccionar para compra conjunta'
+              : item.purchased
+                ? 'Marcar como pendiente'
+                : 'Marcar como comprado'
+          "
+          :aria-label="
+            selectMode
+              ? `Seleccionar ${item.title}`
+              : item.purchased
+                ? `Marcar ${item.title} como pendiente`
+                : `Marcar ${item.title} como comprado`
+          "
+          @click.stop="handleTogglePurchased(item)"
         >
-          <svg v-if="item.purchased" width="14" height="14" viewBox="0 0 20 20" fill="none">
-            <path d="M4 10.5L8 14.5L16 6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+          <svg
+            v-if="selectMode ? isSelected(item.id) : item.purchased"
+            width="14"
+            height="14"
+            viewBox="0 0 20 20"
+            fill="none"
+          >
+            <path
+              d="M4 10.5L8 14.5L16 6"
+              stroke="currentColor"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
         </button>
 
@@ -242,6 +409,13 @@ function submitModal() {
             <span class="item-title">{{ item.title }}</span>
             <span class="pill">{{ item.category }}</span>
             <span v-if="item.quantity" class="pill pill-accent">{{ item.quantity }}</span>
+            <span
+              v-if="item.purchase_group_id && groupTotals.get(item.purchase_group_id)"
+              class="pill pill-primary"
+            >
+              {{ groupTotals.get(item.purchase_group_id)?.label }} · ticket
+              {{ formatCurrency(groupTotals.get(item.purchase_group_id)?.total ?? 0, event.currency) }}
+            </span>
           </div>
           <div class="item-meta">
             <template v-if="item.purchased && item.paid_by_id && participantMap.get(item.paid_by_id)">
@@ -273,7 +447,7 @@ function submitModal() {
           </div>
         </div>
 
-        <div class="item-right" style="display: flex; align-items: center; gap: 10px">
+        <div v-if="!selectMode" class="item-right" style="display: flex; align-items: center; gap: 10px">
           <span v-if="item.purchased" class="item-amount">
             {{ formatCurrency(item.amount_cents, event.currency) }}
           </span>
@@ -309,7 +483,97 @@ function submitModal() {
       </div>
     </div>
 
-    <!-- Purchase / Edit Modal -->
+    <!-- Floating Bulk Action Bar -->
+    <div v-if="selectMode" class="bulk-bar" role="region" aria-label="Acciones de compra conjunta">
+      <div class="bulk-bar-info">
+        <strong>{{ selectedIds.length }}</strong>
+        {{ selectedIds.length === 1 ? 'artículo seleccionado' : 'artículos seleccionados' }}
+      </div>
+      <div class="bulk-bar-actions">
+        <button type="button" class="btn btn-ghost btn-sm" @click="toggleSelectMode">
+          Cancelar
+        </button>
+        <button
+          type="button"
+          class="btn btn-accent btn-sm"
+          :disabled="selectedIds.length === 0"
+          @click="openBulkModal"
+        >
+          {{
+            selectedIds.length === 1
+              ? 'Registrar compra'
+              : 'Poner precio conjunto'
+          }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Collective Purchase Modal -->
+    <div v-if="showBulkModal" class="modal-backdrop" @click.self="closeBulkModal">
+      <form class="modal-panel" @submit.prevent="submitBulkPurchase">
+        <div>
+          <h3>Registrar compra conjunta</h3>
+          <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem">
+            Introduce el total del ticket para marcar los {{ selectedItems.length }} artículos a la vez.
+          </p>
+        </div>
+
+        <div class="chip-list" style="margin-top: 0">
+          <span v-for="item in selectedItems" :key="item.id" class="chip">
+            {{ item.title }}
+          </span>
+        </div>
+
+        <div class="field">
+          <label for="bulk-label">Tienda o concepto (opcional)</label>
+          <input
+            id="bulk-label"
+            v-model="bulkLabel"
+            class="input"
+            type="text"
+            placeholder="Ej. Carnicería, Mercadona, Panadería..."
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="bulk-amount">Total del ticket (€)</label>
+            <input
+              id="bulk-amount"
+              v-model="bulkAmount"
+              class="input"
+              type="text"
+              inputmode="decimal"
+              placeholder="Ej. 57,00"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="bulk-paid-by">Pagado por</label>
+            <select id="bulk-paid-by" v-model="bulkPaidById" class="select">
+              <option value="">Sin indicar</option>
+              <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+                {{ p.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
+          Se repartirán <strong>{{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }}</strong>
+          entre {{ selectedItems.length }} artículos
+          ({{ formatCurrency(bulkPreviewPerItem, event.currency) }}/u aprox.)<template v-if="bulkPayerName">
+            a nombre de <strong>{{ bulkPayerName }}</strong></template>.
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" @click="closeBulkModal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar compra conjunta</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Single Purchase / Edit Modal -->
     <div v-if="modalItem" class="modal-backdrop" @click.self="closeModal">
       <form class="modal-panel" @submit.prevent="submitModal">
         <div>

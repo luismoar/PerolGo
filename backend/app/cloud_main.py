@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .firestore_store import FirestoreRestStore
 from .schemas import (
+    BulkPurchaseCreate,
     EventCreate,
     EventDetail,
     EventSummary,
@@ -520,8 +521,43 @@ def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListIte
             item["purchased"] = data["purchased"]
             if item["purchased"] and item["paid_by_id"] is None and item["assigned_to_id"] is not None:
                 item["paid_by_id"] = item["assigned_to_id"]
+            if not item["purchased"]:
+                item["purchase_group_id"] = None
+                item["purchase_group_label"] = None
         _save_event_doc(ev)
         return ListItemRead.model_validate(item)
+
+
+@app.post("/api/events/{event_id}/items/bulk-purchase", response_model=list[ListItemRead])
+def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[ListItemRead]:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        _validate_participant(ev, payload.paid_by_id)
+
+        unique_ids = list(dict.fromkeys(payload.item_ids))
+        matched = [i for i in ev["items"] if i["id"] in unique_ids]
+        if len(matched) != len(unique_ids):
+            raise HTTPException(
+                status_code=400,
+                detail="Uno o más artículos seleccionados no pertenecen a este evento.",
+            )
+
+        matched.sort(key=lambda i: i["id"])
+        count = len(matched)
+        base_cents = payload.amount_cents // count
+        remainder = payload.amount_cents % count
+        group_id = secrets.token_hex(4).upper()
+        label = payload.group_label.strip() or None
+
+        for idx, item in enumerate(matched):
+            item["purchased"] = True
+            item["paid_by_id"] = payload.paid_by_id
+            item["amount_cents"] = base_cents + (1 if idx < remainder else 0)
+            item["purchase_group_id"] = group_id
+            item["purchase_group_label"] = label
+
+        _save_event_doc(ev)
+        return [ListItemRead.model_validate(i) for i in matched]
 
 
 @app.delete(

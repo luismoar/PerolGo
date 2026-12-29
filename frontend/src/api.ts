@@ -119,6 +119,20 @@ export const api = {
       method: 'DELETE',
     })
   },
+  bulkPurchase(
+    eventId: number,
+    payload: {
+      item_ids: number[]
+      paid_by_id: number | null
+      amount_cents: number
+      group_label?: string
+    },
+  ): Promise<ListItem[]> {
+    return request<ListItem[]>(`/api/events/${eventId}/items/bulk-purchase`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
   getSettlement(eventId: number): Promise<SettlementResponse> {
     return request<SettlementResponse>(`/api/events/${eventId}/settlement`)
   },
