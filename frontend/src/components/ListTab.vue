@@ -41,6 +41,7 @@ const emit = defineEmits<{
 }>()
 
 const newTitle = ref('')
+const newQuantity = ref('')
 const newAssignedId = ref<string>('')
 
 const statusFilter = ref<'all' | 'pending' | 'purchased'>('all')
@@ -176,9 +177,11 @@ function handleQuickAdd() {
   emit('addItem', {
     title,
     category: 'Comida',
+    quantity: newQuantity.value.trim(),
     assigned_to_id: newAssignedId.value ? Number(newAssignedId.value) : null,
   })
   newTitle.value = ''
+  newQuantity.value = ''
   newAssignedId.value = ''
 }
 
@@ -245,22 +248,41 @@ function deleteFromModal() {
 
 <template>
   <div :class="{ 'has-bulk-bar': selectMode }">
-    <!-- Single-line Quick Add -->
-    <form class="card quick-row" @submit.prevent="handleQuickAdd">
-      <input
-        v-model="newTitle"
-        class="input"
-        type="text"
-        placeholder="¿Qué hace falta?"
-        required
-      />
-      <select v-model="newAssignedId" class="select" aria-label="Persona encargada">
-        <option value="">Sin asignar</option>
-        <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
-          {{ p.name }}
-        </option>
-      </select>
-      <button type="submit" class="btn btn-primary">Añadir</button>
+    <!-- Add New Item Card -->
+    <form class="card quick-add" @submit.prevent="handleQuickAdd">
+      <div class="quick-add-grid">
+        <div class="field quick-add-title">
+          <label for="item-title">Descripción</label>
+          <input
+            id="item-title"
+            v-model="newTitle"
+            class="input"
+            type="text"
+            placeholder="Ej. Carbón, ensalada, bolsas de hielo..."
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="item-qty">Cantidad</label>
+          <input
+            id="item-qty"
+            v-model="newQuantity"
+            class="input"
+            type="text"
+            placeholder="Ej. 2 packs"
+          />
+        </div>
+        <div class="field">
+          <label for="item-assigned">Quién se encarga</label>
+          <select id="item-assigned" v-model="newAssignedId" class="select">
+            <option value="">Sin asignar</option>
+            <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+              {{ p.name }}
+            </option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary quick-add-submit">Añadir</button>
+      </div>
     </form>
 
     <!-- Compact Filters + Multi-select toggle -->
