@@ -417,15 +417,32 @@ onMounted(async () => {
 
               <div class="event-card-meta">
                 <span>{{ ev.participant_count }} personas · {{ ev.purchased_count }}/{{ ev.item_count }} comprados</span>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-icon"
-                  title="Quitar de mi lista"
-                  :aria-label="`Quitar ${ev.name} de mi lista`"
-                  @click.stop="forgetEvent(ev.share_code)"
-                >
-                  ×
-                </button>
+                <div style="display: inline-flex; align-items: center; gap: 2px">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-icon"
+                    title="Compartir enlace"
+                    :aria-label="`Compartir ${ev.name}`"
+                    @click.stop="copyText(buildEventShareUrl(ev.share_code), 'Enlace copiado')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="18" cy="5" r="3" />
+                      <circle cx="6" cy="12" r="3" />
+                      <circle cx="18" cy="19" r="3" />
+                      <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                      <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-icon"
+                    title="Quitar de mi lista"
+                    :aria-label="`Quitar ${ev.name} de mi lista`"
+                    @click.stop="forgetEvent(ev.share_code)"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -443,13 +460,6 @@ onMounted(async () => {
             <h1 class="detail-title">{{ activeEvent.name }}</h1>
             <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
           </div>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            @click="copyText(buildEventShareUrl(activeEvent.share_code), 'Enlace copiado')"
-          >
-            Compartir
-          </button>
         </div>
 
         <nav class="tabs" aria-label="Secciones del evento">
