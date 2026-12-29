@@ -316,7 +316,8 @@ def test_bulk_purchase_partial_split_requires_per_item_amounts(client: TestClien
     )
     assert rejected.status_code == 400
 
-    # Partial split with per-item prices -> 200 and preserves exact amounts
+    # Partial split with per-item prices and different participants per item -> 200
+    pilar_id = ev["participants"][2]["id"]
     ok = client.post(
         f"/api/events/{eid}/items/bulk-purchase",
         json={
@@ -324,8 +325,11 @@ def test_bulk_purchase_partial_split_requires_per_item_amounts(client: TestClien
             "paid_by_id": luis_id,
             "amount_cents": 2000,
             "group_label": "Mercadona",
-            "split_between_ids": [luis_id, clara_id],
             "item_amounts_cents": {str(i1): 800, str(i2): 1200},
+            "item_split_between_ids": {
+                str(i1): [luis_id, clara_id],
+                str(i2): [luis_id, pilar_id],
+            },
         },
     )
     assert ok.status_code == 200
@@ -334,5 +338,6 @@ def test_bulk_purchase_partial_split_requires_per_item_amounts(client: TestClien
     assert by_id[i2]["amount_cents"] == 1200
     assert by_id[i1]["purchase_group_id"] == by_id[i2]["purchase_group_id"]
     assert by_id[i1]["split_between_ids"] == [luis_id, clara_id]
+    assert by_id[i2]["split_between_ids"] == [luis_id, pilar_id]
 
 

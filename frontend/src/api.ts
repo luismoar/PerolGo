@@ -134,6 +134,7 @@ export const api = {
       group_label?: string
       split_between_ids?: number[] | null
       item_amounts_cents?: Record<number, number> | null
+      item_split_between_ids?: Record<number, number[] | null> | null
     },
   ): Promise<ListItem[]> {
     return request<ListItem[]>(`/api/events/${eventId}/items/bulk-purchase`, {

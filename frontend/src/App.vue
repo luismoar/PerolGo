@@ -353,6 +353,7 @@ async function handleBulkPurchase(payload: {
   group_label?: string
   split_between_ids?: number[] | null
   item_amounts_cents?: Record<number, number> | null
+  item_split_between_ids?: Record<number, number[] | null> | null
 }) {
   if (!activeEvent.value) return
   try {

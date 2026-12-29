@@ -52,6 +52,7 @@ const emit = defineEmits<{
       group_label?: string
       split_between_ids?: number[] | null
       item_amounts_cents?: Record<number, number> | null
+      item_split_between_ids?: Record<number, number[] | null> | null
     },
   ]
   deleteItems: [itemIds: number[]]
@@ -87,6 +88,8 @@ const expAmount = ref('')
 const expPaidById = ref('')
 const expError = ref('')
 const expItemAmounts = ref<Record<number, string>>({})
+const expItemSplitModes = ref<Record<number, 'all' | 'custom'>>({})
+const expItemSplitIds = ref<Record<number, number[]>>({})
 const expItemError = ref('')
 const expSplitMode = ref<'all' | 'custom'>('all')
 const expSplitIds = ref<number[]>([])
@@ -185,6 +188,22 @@ const isEditingPartialTicket = computed(
     expSplitMode.value === 'custom',
 )
 
+function switchExpItemSplitMode(itemId: number, mode: 'all' | 'custom') {
+  expItemSplitModes.value[itemId] = mode
+  if (!expItemSplitIds.value[itemId]) {
+    expItemSplitIds.value[itemId] = []
+  }
+  expItemError.value = ''
+}
+
+function toggleExpItemSplitId(itemId: number, participantId: number) {
+  const current = expItemSplitIds.value[itemId] ?? []
+  expItemSplitIds.value[itemId] = current.includes(participantId)
+    ? current.filter((x) => x !== participantId)
+    : [...current, participantId]
+  expItemError.value = ''
+}
+
 function openExpenseModal() {
   editingExpense.value = null
   expTitle.value = ''
@@ -192,6 +211,8 @@ function openExpenseModal() {
   expPaidById.value = ''
   expError.value = ''
   expItemAmounts.value = {}
+  expItemSplitModes.value = {}
+  expItemSplitIds.value = {}
   expItemError.value = ''
   expSplitMode.value = 'all'
   expSplitIds.value = []
@@ -207,18 +228,38 @@ function openEditExpenseModal(exp: ExpenseListEntry) {
   expItemError.value = ''
 
   const perItem: Record<number, string> = {}
+  const perItemModes: Record<number, 'all' | 'custom'> = {}
+  const perItemIds: Record<number, number[]> = {}
+  let hasAnyPartial = false
+
   for (const it of exp.items) {
     perItem[it.id] = centsToInputValue(it.amount_cents)
+    const split = it.split_between_ids
+    if (split && split.length > 0 && split.length < props.event.participants.length) {
+      perItemModes[it.id] = 'custom'
+      perItemIds[it.id] = [...split]
+      hasAnyPartial = true
+    } else {
+      perItemModes[it.id] = 'all'
+      perItemIds[it.id] = []
+    }
   }
   expItemAmounts.value = perItem
+  expItemSplitModes.value = perItemModes
+  expItemSplitIds.value = perItemIds
 
-  const existingSplit = exp.split_between_ids
-  if (existingSplit && existingSplit.length > 0 && existingSplit.length < props.event.participants.length) {
-    expSplitMode.value = 'custom'
-    expSplitIds.value = [...existingSplit]
-  } else {
-    expSplitMode.value = 'all'
+  if (exp.is_group) {
+    expSplitMode.value = hasAnyPartial ? 'custom' : 'all'
     expSplitIds.value = []
+  } else {
+    const existingSplit = exp.split_between_ids
+    if (existingSplit && existingSplit.length > 0 && existingSplit.length < props.event.participants.length) {
+      expSplitMode.value = 'custom'
+      expSplitIds.value = [...existingSplit]
+    } else {
+      expSplitMode.value = 'all'
+      expSplitIds.value = []
+    }
   }
   showExpenseModal.value = true
 }
@@ -246,16 +287,27 @@ function submitDirectExpense() {
 
   if (editingExpense.value) {
     if (editingExpense.value.is_group) {
-      if (splitPayload !== null && editingExpense.value.items.length > 1) {
+      if (expSplitMode.value === 'custom' && editingExpense.value.items.length > 1) {
         const perItem: Record<number, number> = {}
+        const perItemSplits: Record<number, number[] | null> = {}
         let total = 0
         for (const it of editingExpense.value.items) {
           const cents = parseEuroToCents(expItemAmounts.value[it.id] ?? '')
           if (cents <= 0) {
-            expItemError.value = 'Introduce el precio de cada artículo por separado.'
+            expItemError.value = `Introduce el precio de «${it.title}».`
+            return
+          }
+          const mode = expItemSplitModes.value[it.id] ?? 'all'
+          const ids = expItemSplitIds.value[it.id] ?? []
+          if (mode === 'custom' && ids.length === 0) {
+            expItemError.value = `Selecciona al menos un participante para «${it.title}».`
             return
           }
           perItem[it.id] = cents
+          perItemSplits[it.id] =
+            mode === 'custom' && ids.length > 0 && ids.length < props.event.participants.length
+              ? [...ids]
+              : null
           total += cents
         }
         expItemError.value = ''
@@ -264,8 +316,8 @@ function submitDirectExpense() {
           paid_by_id: Number(expPaidById.value),
           amount_cents: total,
           group_label: title,
-          split_between_ids: splitPayload,
           item_amounts_cents: perItem,
+          item_split_between_ids: perItemSplits,
         })
       } else {
         const amount = parseEuroToCents(expAmount.value)
@@ -275,7 +327,7 @@ function submitDirectExpense() {
           paid_by_id: Number(expPaidById.value),
           amount_cents: amount,
           group_label: title,
-          split_between_ids: splitPayload,
+          split_between_ids: null,
         })
       }
     } else if (editingExpense.value.items[0]) {
@@ -784,7 +836,7 @@ function submitDirectExpense() {
               Solo algunos
             </button>
           </div>
-          <div v-if="expSplitMode === 'custom'" class="split-chips">
+          <div v-if="expSplitMode === 'custom' && !isEditingPartialTicket" class="split-chips">
             <button
               v-for="p in event.participants"
               :key="p.id"
@@ -798,23 +850,60 @@ function submitDirectExpense() {
           </div>
         </div>
 
-        <!-- Required per-item prices when editing a ticket split among only some participants -->
+        <!-- Per-item price & participant selector when editing a ticket split among only some participants -->
         <div v-if="isEditingPartialTicket && editingExpense" class="field">
-          <label>Precio de cada artículo (€) *</label>
+          <label>Precio y participantes por artículo *</label>
           <p class="per-item-note">
-            Al repartir solo entre algunos participantes, indica el precio de cada artículo por separado.
+            Indica el precio y quién participa en cada artículo por separado.
           </p>
           <div class="per-item-list">
-            <div v-for="it in editingExpense.items" :key="it.id" class="per-item-row">
-              <span class="per-item-title">{{ it.title }}</span>
-              <input
-                v-model="expItemAmounts[it.id]"
-                class="input per-item-input"
-                type="text"
-                inputmode="decimal"
-                placeholder="0,00"
-                @input="expItemError = ''"
-              />
+            <div v-for="it in editingExpense.items" :key="it.id" class="per-item-card">
+              <div class="per-item-head">
+                <span class="per-item-title">{{ it.title }}</span>
+                <input
+                  v-model="expItemAmounts[it.id]"
+                  class="input per-item-input"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="0,00 €"
+                  @input="expItemError = ''"
+                />
+              </div>
+
+              <div class="split-toggle split-toggle-sm">
+                <button
+                  type="button"
+                  class="split-toggle-btn"
+                  :class="{ active: (expItemSplitModes[it.id] ?? 'all') === 'all' }"
+                  @click="switchExpItemSplitMode(it.id, 'all')"
+                >
+                  Todos ({{ event.participants.length }})
+                </button>
+                <button
+                  type="button"
+                  class="split-toggle-btn"
+                  :class="{ active: expItemSplitModes[it.id] === 'custom' }"
+                  @click="switchExpItemSplitMode(it.id, 'custom')"
+                >
+                  Solo algunos
+                  <template v-if="expItemSplitModes[it.id] === 'custom' && (expItemSplitIds[it.id]?.length ?? 0) > 0">
+                    ({{ expItemSplitIds[it.id]?.length }})
+                  </template>
+                </button>
+              </div>
+
+              <div v-if="expItemSplitModes[it.id] === 'custom'" class="split-chips">
+                <button
+                  v-for="p in event.participants"
+                  :key="p.id"
+                  type="button"
+                  class="split-chip"
+                  :class="{ active: (expItemSplitIds[it.id] ?? []).includes(p.id) }"
+                  @click="toggleExpItemSplitId(it.id, p.id)"
+                >
+                  {{ p.name }}
+                </button>
+              </div>
             </div>
           </div>
           <p v-if="expItemError" class="field-error" role="alert">{{ expItemError }}</p>
@@ -840,7 +929,7 @@ function submitDirectExpense() {
             <button
               type="submit"
               class="btn btn-primary"
-              :disabled="expSplitMode === 'custom' && expSplitIds.length === 0"
+              :disabled="!isEditingPartialTicket && expSplitMode === 'custom' && expSplitIds.length === 0"
             >
               {{ editingExpense ? 'Guardar cambios' : 'Guardar gasto' }}
             </button>

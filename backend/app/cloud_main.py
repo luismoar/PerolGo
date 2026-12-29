@@ -589,7 +589,19 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
         label = payload.group_label.strip() or None
 
         per_item = payload.item_amounts_cents
-        if split_ids is not None and count > 1 and not per_item:
+        per_item_splits = payload.item_split_between_ids
+        validated_splits: dict[int, list[int] | None] = {}
+        has_any_partial_split = split_ids is not None
+
+        if per_item_splits is not None:
+            for item in matched:
+                iid = item["id"]
+                validated = _validate_split_ids(ev, per_item_splits.get(iid))
+                validated_splits[iid] = validated
+                if validated is not None:
+                    has_any_partial_split = True
+
+        if has_any_partial_split and count > 1 and not per_item:
             raise HTTPException(
                 status_code=400,
                 detail="Cuando solo participan algunas personas, debes indicar el precio de cada artículo por separado.",
@@ -607,15 +619,18 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
         remainder = payload.amount_cents % count
 
         for idx, item in enumerate(matched):
+            iid = item["id"]
             item["purchased"] = True
             item["paid_by_id"] = payload.paid_by_id
             if per_item is not None:
-                item["amount_cents"] = per_item[item["id"]]
+                item["amount_cents"] = per_item[iid]
             else:
                 item["amount_cents"] = base_cents + (1 if idx < remainder else 0)
             item["purchase_group_id"] = group_id
             item["purchase_group_label"] = label
-            item["split_between_ids"] = split_ids
+            item["split_between_ids"] = (
+                validated_splits[iid] if per_item_splits is not None else split_ids
+            )
 
         _save_event_doc(ev)
         return [ListItemRead.model_validate(i) for i in matched]

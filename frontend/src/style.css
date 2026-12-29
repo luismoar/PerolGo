@@ -2111,6 +2111,34 @@ body:has(.modal-backdrop) {
   flex-shrink: 0;
 }
 
+.per-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.per-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.split-toggle-sm .split-toggle-btn {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+}
+
+.per-item-split-count {
+  font-size: 0.76rem;
+  color: var(--text-soft);
+  font-weight: 500;
+}
+
 
 
 

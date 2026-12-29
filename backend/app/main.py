@@ -470,7 +470,20 @@ def bulk_purchase_items(
     label = payload.group_label.strip() or None
 
     per_item = payload.item_amounts_cents
-    if split_json is not None and count > 1 and not per_item:
+    per_item_splits = payload.item_split_between_ids
+    validated_splits: dict[int, str | None] = {}
+    has_any_partial_split = split_json is not None
+
+    if per_item_splits is not None:
+        for item in items:
+            iid = item.id or 0
+            raw_split = per_item_splits.get(iid)
+            validated_json = _validate_split_ids(session, event_id, raw_split)
+            validated_splits[iid] = validated_json
+            if validated_json is not None:
+                has_any_partial_split = True
+
+    if has_any_partial_split and count > 1 and not per_item:
         raise HTTPException(
             status_code=400,
             detail="Cuando solo participan algunas personas, debes indicar el precio de cada artículo por separado.",
@@ -489,15 +502,16 @@ def bulk_purchase_items(
     remainder = payload.amount_cents % count
 
     for idx, item in enumerate(items):
+        iid = item.id or 0
         item.purchased = True
         item.paid_by_id = payload.paid_by_id
         if per_item is not None:
-            item.amount_cents = per_item[item.id or 0]
+            item.amount_cents = per_item[iid]
         else:
             item.amount_cents = base_cents + (1 if idx < remainder else 0)
         item.purchase_group_id = group_id
         item.purchase_group_label = label
-        item.split_between_json = split_json
+        item.split_between_json = validated_splits[iid] if per_item_splits is not None else split_json
         session.add(item)
 
     session.commit()

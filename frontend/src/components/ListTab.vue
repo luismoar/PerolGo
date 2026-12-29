@@ -42,6 +42,7 @@ const emit = defineEmits<{
       group_label?: string
       split_between_ids?: number[] | null
       item_amounts_cents?: Record<number, number> | null
+      item_split_between_ids?: Record<number, number[] | null> | null
     },
   ]
 }>()
@@ -74,6 +75,8 @@ const bulkAmount = ref('')
 const bulkPaidById = ref('')
 const bulkError = ref('')
 const bulkItemAmounts = ref<Record<number, string>>({})
+const bulkItemSplitModes = ref<Record<number, 'all' | 'custom'>>({})
+const bulkItemSplitIds = ref<Record<number, number[]>>({})
 const bulkItemError = ref('')
 const bulkLabel = ref('')
 const bulkSplitMode = ref<'all' | 'custom'>('all')
@@ -196,6 +199,20 @@ const isBulkPartialSplit = computed(
     bulkSplitIds.value.length < props.event.participants.length,
 )
 
+function switchBulkItemSplitMode(itemId: number, mode: 'all' | 'custom') {
+  bulkItemSplitModes.value[itemId] = mode
+  if (!bulkItemSplitIds.value[itemId]) {
+    bulkItemSplitIds.value[itemId] = []
+  }
+  bulkItemError.value = ''
+}
+
+function toggleBulkItemSplitId(itemId: number, participantId: number) {
+  const current = bulkItemSplitIds.value[itemId] ?? []
+  bulkItemSplitIds.value[itemId] = toggleId(current, participantId)
+  bulkItemError.value = ''
+}
+
 function openBulkModal() {
   if (selectedIds.value.length === 0) return
   if (selectedIds.value.length === 1) {
@@ -214,21 +231,27 @@ function openBulkModal() {
   bulkLabel.value = ''
 
   const initialAmounts: Record<number, string> = {}
+  const initialModes: Record<number, 'all' | 'custom'> = {}
+  const initialIds: Record<number, number[]> = {}
+  let hasAnyPartial = false
+
   for (const item of selectedItems.value) {
     initialAmounts[item.id] = centsToInputValue(item.amount_cents)
+    const split = item.split_between_ids
+    if (split && split.length > 0 && split.length < props.event.participants.length) {
+      initialModes[item.id] = 'custom'
+      initialIds[item.id] = [...split]
+      hasAnyPartial = true
+    } else {
+      initialModes[item.id] = 'all'
+      initialIds[item.id] = []
+    }
   }
   bulkItemAmounts.value = initialAmounts
-
-  const firstPartial = selectedItems.value.find(
-    (i) => i.split_between_ids && i.split_between_ids.length > 0 && i.split_between_ids.length < props.event.participants.length,
-  )
-  if (firstPartial?.split_between_ids) {
-    bulkSplitMode.value = 'custom'
-    bulkSplitIds.value = [...firstPartial.split_between_ids]
-  } else {
-    bulkSplitMode.value = 'all'
-    bulkSplitIds.value = []
-  }
+  bulkItemSplitModes.value = initialModes
+  bulkItemSplitIds.value = initialIds
+  bulkSplitMode.value = hasAnyPartial ? 'custom' : 'all'
+  bulkSplitIds.value = []
   showBulkModal.value = true
 }
 
@@ -240,27 +263,36 @@ function submitBulkPurchase() {
   }
   bulkError.value = ''
 
-  const splitPayload = resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value)
-  if (splitPayload !== null && selectedItems.value.length > 1) {
+  if (bulkSplitMode.value === 'custom' && selectedItems.value.length > 1) {
     const perItem: Record<number, number> = {}
+    const perItemSplits: Record<number, number[] | null> = {}
     let total = 0
+
     for (const item of selectedItems.value) {
       const cents = parseEuroToCents(bulkItemAmounts.value[item.id] ?? '')
       if (cents <= 0) {
-        bulkItemError.value = 'Introduce el precio de cada artículo por separado.'
+        bulkItemError.value = `Introduce el precio de «${item.title}».`
+        return
+      }
+      const mode = bulkItemSplitModes.value[item.id] ?? 'all'
+      const ids = bulkItemSplitIds.value[item.id] ?? []
+      if (mode === 'custom' && ids.length === 0) {
+        bulkItemError.value = `Selecciona al menos un participante para «${item.title}».`
         return
       }
       perItem[item.id] = cents
+      perItemSplits[item.id] = resolveSplitPayload(mode, ids)
       total += cents
     }
+
     bulkItemError.value = ''
     emit('bulkPurchase', {
       item_ids: [...selectedIds.value],
       paid_by_id: Number(bulkPaidById.value),
       amount_cents: total,
       group_label: bulkLabel.value.trim(),
-      split_between_ids: splitPayload,
       item_amounts_cents: perItem,
+      item_split_between_ids: perItemSplits,
     })
   } else {
     emit('bulkPurchase', {
@@ -268,7 +300,7 @@ function submitBulkPurchase() {
       paid_by_id: Number(bulkPaidById.value),
       amount_cents: parseEuroToCents(bulkAmount.value),
       group_label: bulkLabel.value.trim(),
-      split_between_ids: splitPayload,
+      split_between_ids: null,
     })
   }
   showBulkModal.value = false
@@ -665,37 +697,62 @@ function confirmDeleteItem() {
               Solo algunos
             </button>
           </div>
-          <div v-if="bulkSplitMode === 'custom'" class="split-chips">
-            <button
-              v-for="p in event.participants"
-              :key="p.id"
-              type="button"
-              class="split-chip"
-              :class="{ active: bulkSplitIds.includes(p.id) }"
-              @click="bulkSplitIds = toggleId(bulkSplitIds, p.id)"
-            >
-              {{ p.name }}
-            </button>
-          </div>
         </div>
 
-        <!-- Required per-item prices when split among only some participants -->
+        <!-- Per-item price & participant selector when split is not the same for everyone -->
         <div v-if="bulkSplitMode === 'custom' && selectedItems.length > 1" class="field">
-          <label>Precio de cada artículo (€) *</label>
+          <label>Precio y participantes por artículo *</label>
           <p class="per-item-note">
-            Al repartir solo entre algunos participantes, indica el precio de cada artículo por separado.
+            Indica el precio y quién participa en cada artículo por separado.
           </p>
           <div class="per-item-list">
-            <div v-for="item in selectedItems" :key="item.id" class="per-item-row">
-              <span class="per-item-title">{{ item.title }}</span>
-              <input
-                v-model="bulkItemAmounts[item.id]"
-                class="input per-item-input"
-                type="text"
-                inputmode="decimal"
-                placeholder="0,00"
-                @input="bulkItemError = ''"
-              />
+            <div v-for="item in selectedItems" :key="item.id" class="per-item-card">
+              <div class="per-item-head">
+                <span class="per-item-title">{{ item.title }}</span>
+                <input
+                  v-model="bulkItemAmounts[item.id]"
+                  class="input per-item-input"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="0,00 €"
+                  @input="bulkItemError = ''"
+                />
+              </div>
+
+              <div class="split-toggle split-toggle-sm">
+                <button
+                  type="button"
+                  class="split-toggle-btn"
+                  :class="{ active: (bulkItemSplitModes[item.id] ?? 'all') === 'all' }"
+                  @click="switchBulkItemSplitMode(item.id, 'all')"
+                >
+                  Todos ({{ event.participants.length }})
+                </button>
+                <button
+                  type="button"
+                  class="split-toggle-btn"
+                  :class="{ active: bulkItemSplitModes[item.id] === 'custom' }"
+                  @click="switchBulkItemSplitMode(item.id, 'custom')"
+                >
+                  Solo algunos
+                  <template v-if="bulkItemSplitModes[item.id] === 'custom' && (bulkItemSplitIds[item.id]?.length ?? 0) > 0">
+                    ({{ bulkItemSplitIds[item.id]?.length }})
+                  </template>
+                </button>
+              </div>
+
+              <div v-if="bulkItemSplitModes[item.id] === 'custom'" class="split-chips">
+                <button
+                  v-for="p in event.participants"
+                  :key="p.id"
+                  type="button"
+                  class="split-chip"
+                  :class="{ active: (bulkItemSplitIds[item.id] ?? []).includes(p.id) }"
+                  @click="toggleBulkItemSplitId(item.id, p.id)"
+                >
+                  {{ p.name }}
+                </button>
+              </div>
             </div>
           </div>
           <p v-if="bulkItemError" class="field-error" role="alert">{{ bulkItemError }}</p>
@@ -717,11 +774,7 @@ function confirmDeleteItem() {
 
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" @click="showBulkModal = false">Cancelar</button>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            :disabled="bulkSplitMode === 'custom' && bulkSplitIds.length === 0"
-          >
+          <button type="submit" class="btn btn-primary">
             Guardar
           </button>
         </div>

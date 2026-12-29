@@ -94,6 +94,7 @@ class BulkPurchaseCreate(BaseModel):
     group_label: str = Field(default="", max_length=60)
     split_between_ids: list[int] | None = None
     item_amounts_cents: dict[int, int] | None = None
+    item_split_between_ids: dict[int, list[int] | None] | None = None
 
 
 class EventCreate(BaseModel):
