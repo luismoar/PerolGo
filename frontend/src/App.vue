@@ -273,11 +273,11 @@ onMounted(loadEvents)
           <span>Perol<span class="brand-dot">Go</span></span>
         </button>
 
-        <div style="display: flex; align-items: center; gap: 8px">
+        <div class="topbar-actions">
           <button
             v-if="activeEvent"
             type="button"
-            class="btn btn-ghost btn-sm"
+            class="btn btn-ghost btn-sm topbar-back"
             @click="goHome"
           >
             ← Mis eventos
@@ -287,14 +287,16 @@ onMounted(loadEvents)
             class="btn btn-secondary btn-sm"
             @click="showCodeModal = true"
           >
-            Tengo código
+            <span class="hide-xs">Tengo código</span>
+            <span class="show-xs">Código</span>
           </button>
           <button
             type="button"
             class="btn btn-primary btn-sm"
             @click="showCreateModal = true"
           >
-            + Nuevo perol
+            <span class="hide-xs">+ Nuevo perol</span>
+            <span class="show-xs">+ Nuevo</span>
           </button>
         </div>
       </div>
@@ -368,6 +370,13 @@ onMounted(loadEvents)
 
       <!-- Event Detail View -->
       <template v-else>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm mobile-back-btn"
+          @click="goHome"
+        >
+          ← Mis eventos
+        </button>
         <div class="detail-header">
           <div>
             <div class="detail-title-row">
@@ -376,7 +385,7 @@ onMounted(loadEvents)
             </div>
             <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <div class="detail-actions">
             <button
               type="button"
               class="btn btn-secondary btn-sm"

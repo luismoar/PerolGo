@@ -205,10 +205,9 @@ function submitModal() {
       </div>
       <input
         v-model="search"
-        class="input"
+        class="input filter-search"
         type="search"
         placeholder="Buscar artículo o persona..."
-        style="max-width: 240px"
       />
     </div>
 
