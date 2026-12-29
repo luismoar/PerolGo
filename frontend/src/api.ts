@@ -51,6 +51,7 @@ export const api = {
     name: string
     description?: string
     participants: string[]
+    website?: string
   }): Promise<EventDetail> {
     return request<EventDetail>('/api/events', {
       method: 'POST',

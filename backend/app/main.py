@@ -4,12 +4,13 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
+from .anti_abuse import event_creation_guard
 from .database import create_db_and_tables, engine, get_session
 from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant, SettlementPayment
 from .schemas import (
@@ -211,7 +212,12 @@ def lookup_events(
 
 
 @app.post("/api/events", response_model=EventDetail, status_code=status.HTTP_201_CREATED)
-def create_event(payload: EventCreate, session: Session = Depends(get_session)) -> EventDetail:
+def create_event(
+    payload: EventCreate,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> EventDetail:
+    event_creation_guard.check(request, payload.website)
     event = Event(
         name=payload.name,
         description=payload.description.strip(),

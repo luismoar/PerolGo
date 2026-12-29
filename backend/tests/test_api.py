@@ -256,3 +256,38 @@ def test_settle_and_undo_payment(client: TestClient):
     reverted = client.get(f"/api/events/{eid}/settlement").json()
     assert len(reverted["transfers"]) == 1
     assert reverted["payments"] == []
+
+
+def test_event_creation_anti_abuse_guards(client: TestClient):
+    # Honeypot filled -> rejected
+    hp = client.post(
+        "/api/events",
+        json={"name": "Spam", "participants": [], "website": "https://spam.example"},
+    )
+    assert hp.status_code == 400
+
+    # Foreign browser origin -> rejected
+    bad_origin = client.post(
+        "/api/events",
+        json={"name": "Cross origin", "participants": []},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert bad_origin.status_code == 403
+
+    # Allowed origin works, and 6th event from same IP is rate limited
+    headers = {"Origin": "https://perolgo.cloud.run", "X-Forwarded-For": "203.0.113.10"}
+    for i in range(5):
+        res = client.post("/api/events", json={"name": f"Evento {i}", "participants": []}, headers=headers)
+        assert res.status_code == 201
+
+    limited = client.post("/api/events", json={"name": "Evento 6", "participants": []}, headers=headers)
+    assert limited.status_code == 429
+
+    # Different IP is unaffected
+    other = client.post(
+        "/api/events",
+        json={"name": "Otro usuario", "participants": []},
+        headers={"Origin": "https://perolgo.cloud.run", "X-Forwarded-For": "203.0.113.99"},
+    )
+    assert other.status_code == 201
+

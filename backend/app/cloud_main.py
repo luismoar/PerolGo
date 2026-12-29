@@ -6,11 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .anti_abuse import event_creation_guard
 from .firestore_store import FirestoreRestStore
 from .schemas import (
     BulkPurchaseCreate,
@@ -355,7 +356,8 @@ def lookup_events(payload: EventLookupRequest) -> list[EventSummary]:
 
 
 @app.post("/api/events", response_model=EventDetail, status_code=status.HTTP_201_CREATED)
-def create_event(payload: EventCreate) -> EventDetail:
+def create_event(payload: EventCreate, request: Request) -> EventDetail:
+    event_creation_guard.check(request, payload.website)
     with _lock:
         meta, _ = _get_meta_and_events()
         event_id = meta["next_event_id"]

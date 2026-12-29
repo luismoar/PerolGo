@@ -30,6 +30,7 @@ const errorMessage = ref('')
 const showCreateModal = ref(false)
 const createName = ref('')
 const createDesc = ref('')
+const createHoneypot = ref('')
 const createParticipantInput = ref('')
 const createParticipants = ref<string[]>([])
 
@@ -203,11 +204,13 @@ async function handleCreateEvent() {
       name,
       description: createDesc.value.trim(),
       participants: createParticipants.value,
+      website: createHoneypot.value,
     })
     saveCode(created.share_code)
     showCreateModal.value = false
     createName.value = ''
     createDesc.value = ''
+    createHoneypot.value = ''
     createParticipants.value = []
     createParticipantInput.value = ''
     notify('Evento creado')
@@ -647,6 +650,16 @@ onUnmounted(() => {
     <div v-if="showCreateModal" class="modal-backdrop" @click.self="showCreateModal = false">
       <form class="modal-panel" @submit.prevent="handleCreateEvent">
         <h3>Nuevo evento</h3>
+
+        <input
+          v-model="createHoneypot"
+          type="text"
+          name="website"
+          tabindex="-1"
+          autocomplete="off"
+          aria-hidden="true"
+          style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none"
+        />
 
         <div class="field">
           <label for="new-ev-name">Nombre</label>

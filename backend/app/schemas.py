@@ -99,7 +99,8 @@ class EventCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=400)
     currency: str = Field(default="EUR", max_length=3)
-    participants: list[str] = Field(default_factory=list)
+    participants: list[str] = Field(default_factory=list, max_length=50)
+    website: str = Field(default="", max_length=200)
 
     @field_validator("name")
     @classmethod
