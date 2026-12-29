@@ -142,16 +142,10 @@ function toggleId(target: number[], id: number): number[] {
 
 function switchFormSplitMode(mode: 'all' | 'custom') {
   formSplitMode.value = mode
-  if (mode === 'custom' && formSplitIds.value.length === 0) {
-    formSplitIds.value = props.event.participants.map((p) => p.id)
-  }
 }
 
 function switchBulkSplitMode(mode: 'all' | 'custom') {
   bulkSplitMode.value = mode
-  if (mode === 'custom' && bulkSplitIds.value.length === 0) {
-    bulkSplitIds.value = props.event.participants.map((p) => p.id)
-  }
 }
 
 function resolveSplitPayload(mode: 'all' | 'custom', ids: number[]): number[] | null {
@@ -194,7 +188,7 @@ function openBulkModal() {
   bulkAmount.value = ''
   bulkLabel.value = ''
   bulkSplitMode.value = 'all'
-  bulkSplitIds.value = props.event.participants.map((p) => p.id)
+  bulkSplitIds.value = []
   showBulkModal.value = true
 }
 
@@ -264,7 +258,7 @@ function openModal(item: ListItem, mode: 'purchase' | 'edit') {
     formSplitIds.value = [...existingSplit]
   } else {
     formSplitMode.value = 'all'
-    formSplitIds.value = props.event.participants.map((p) => p.id)
+    formSplitIds.value = []
   }
 }
 
