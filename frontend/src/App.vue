@@ -106,7 +106,10 @@ async function goHome() {
   await loadEvents()
 }
 
-function forgetEvent(shareCode: string) {
+function forgetEvent(shareCode: string, name: string) {
+  if (!window.confirm(`¿Quitar "${name}" de tu lista? (No se borra para el resto del grupo.)`)) {
+    return
+  }
   removeSavedCode(shareCode)
   events.value = events.value.filter((ev) => ev.share_code !== shareCode)
   notify('Evento quitado de tu lista')
@@ -438,7 +441,7 @@ onMounted(async () => {
                     class="btn btn-ghost btn-icon"
                     title="Quitar de mi lista"
                     :aria-label="`Quitar ${ev.name} de mi lista`"
-                    @click.stop="forgetEvent(ev.share_code)"
+                    @click.stop="forgetEvent(ev.share_code, ev.name)"
                   >
                     ×
                   </button>
