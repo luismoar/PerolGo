@@ -1,13 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2f5d46" />
-  <circle cx="388" cy="124" r="34" fill="#c8643b" />
-  <text
-    x="246"
-    y="344"
-    text-anchor="middle"
-    font-family="system-ui, -apple-system, sans-serif"
-    font-size="270"
-    font-weight="800"
-    fill="#ffffff"
-  >P</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="pg-obs" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22252E" />
+      <stop offset="1" stop-color="#0C0D10" />
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="28" fill="url(#pg-obs)" />
+  <rect x="1.5" y="1.5" width="117" height="117" rx="26.5" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="2" />
+  <rect x="32" y="28" width="16.5" height="64" rx="8.25" fill="#F7F6F2" />
+  <path
+    d="M58 28H68.5C83.688 28 96 39.864 96 54.5C96 69.136 83.688 81 68.5 81H58V65H67.8C74.2 65 79.2 60.4 79.2 54.5C79.2 48.6 74.2 44 67.8 44H58V28Z"
+    fill="#F7F6F2"
+  />
+  <circle cx="66.5" cy="54.5" r="9" fill="#FF4419" />
 </svg>

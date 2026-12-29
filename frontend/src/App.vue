@@ -7,7 +7,7 @@ import ListTab from './components/ListTab.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import SettlementTab from './components/SettlementTab.vue'
 import type { EventDetail, EventSummary, SettlementResponse } from './types'
-import { formatCurrency } from './utils/format'
+import { formatCurrency, getInitials } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
@@ -72,6 +72,42 @@ const toastIsError = ref(false)
 let toastTimer: number | undefined
 
 const isEmptyHome = computed(() => !activeEvent.value && !loading.value && events.value.length === 0)
+
+const activeTabIndex = computed(() => {
+  if (activeTab.value === 'settlement') return 1
+  if (activeTab.value === 'group') return 2
+  return 0
+})
+
+const activeListItems = computed(() => activeEvent.value?.items ?? [])
+
+const activePendingCount = computed(
+  () => activeListItems.value.filter((item) => !item.purchased).length,
+)
+
+const activePurchasedCount = computed(
+  () => activeListItems.value.filter((item) => item.purchased).length,
+)
+
+const activeProgressPercent = computed(() => {
+  const total = activeListItems.value.length
+  if (total === 0) return 0
+  return Math.round((activePurchasedCount.value / total) * 100)
+})
+
+const activeTotalCents = computed(() => {
+  if (settlement.value) return settlement.value.total_cents
+  return (activeEvent.value?.items ?? []).reduce(
+    (sum, item) => sum + (item.purchased ? item.amount_cents : 0),
+    0,
+  )
+})
+
+const myParticipantInitials = computed(() => {
+  if (!activeEvent.value || myParticipantId.value === null) return ''
+  const found = activeEvent.value.participants.find((p) => p.id === myParticipantId.value)
+  return found ? getInitials(found.name) : ''
+})
 
 function notify(message: string, isError = false) {
   toastMessage.value = message
@@ -478,10 +514,7 @@ onUnmounted(() => {
 <template>
   <div class="app-shell">
     <div class="ambient-bg" aria-hidden="true">
-      <div class="orb orb-1"></div>
-      <div class="orb orb-2"></div>
-      <div class="orb orb-3"></div>
-      <div class="orb orb-4"></div>
+      <div class="ceramic-glow"></div>
     </div>
 
     <!-- Topbar -->
@@ -547,32 +580,31 @@ onUnmounted(() => {
           </div>
 
           <template v-else>
-            <div class="page-head">
+            <div class="page-head stagger-in" style="--stagger-i: 0">
+              <span class="eyebrow">
+                PEROLGO · {{ events.length }} {{ events.length === 1 ? 'EVENTO ACTIVO' : 'EVENTOS ACTIVOS' }}
+              </span>
               <h1>Tus eventos</h1>
             </div>
 
             <section class="event-grid">
               <div
-                v-for="ev in events"
+                v-for="(ev, idx) in events"
                 :key="ev.id"
-                class="card event-card"
+                class="card event-card stagger-in"
+                :class="{ featured: idx === 0 }"
+                :style="{ '--stagger-i': idx + 1 }"
                 role="button"
                 tabindex="0"
                 @click="openEvent(ev.id, 'list')"
                 @keydown.enter="openEvent(ev.id, 'list')"
               >
-                <div class="event-card-top">
-                  <h2 class="event-card-title">{{ ev.name }}</h2>
-                  <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
-                </div>
-
-                <div class="progress-track">
-                  <div class="progress-fill" :style="{ width: `${progressPercent(ev)}%` }" />
-                </div>
-
-                <div class="event-card-meta">
-                  <span>{{ ev.participant_count }} personas · {{ ev.purchased_count }}/{{ ev.item_count }} comprados</span>
-                  <div style="display: inline-flex; align-items: center; gap: 2px">
+                <div class="event-card-head-row">
+                  <span class="event-code-tag">
+                    <span v-if="idx === 0" class="event-live-dot" aria-hidden="true"></span>
+                    {{ ev.share_code }}
+                  </span>
+                  <div class="event-card-actions">
                     <button
                       type="button"
                       class="btn btn-ghost btn-icon"
@@ -580,7 +612,7 @@ onUnmounted(() => {
                       :aria-label="`Compartir ${ev.name}`"
                       @click.stop="handleShareEvent({ name: ev.name, url: buildEventShareUrl(ev.share_code) })"
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="18" cy="5" r="3" />
                         <circle cx="6" cy="12" r="3" />
                         <circle cx="18" cy="19" r="3" />
@@ -599,6 +631,35 @@ onUnmounted(() => {
                     </button>
                   </div>
                 </div>
+
+                <div class="event-card-top">
+                  <h2 class="event-card-title">{{ ev.name }}</h2>
+                  <span class="event-card-sub">
+                    {{ ev.participant_count }} {{ ev.participant_count === 1 ? 'persona' : 'personas' }} ·
+                    {{ ev.purchased_count }}/{{ ev.item_count }} comprados
+                  </span>
+                </div>
+
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    :class="{ done: ev.item_count > 0 && ev.purchased_count === ev.item_count }"
+                    :style="{ width: `${progressPercent(ev)}%` }"
+                  />
+                </div>
+
+                <div class="event-card-meta">
+                  <div>
+                    <span class="event-amount-label">Total gastado</span>
+                    <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
+                  </div>
+                  <span
+                    v-if="ev.item_count > 0 && ev.purchased_count === ev.item_count"
+                    class="pill pill-positive"
+                  >
+                    ✓ Completa
+                  </span>
+                </div>
               </div>
             </section>
           </template>
@@ -608,51 +669,98 @@ onUnmounted(() => {
         <div v-else :key="`event-${activeEvent.id}`">
           <div class="detail-top-row">
             <button type="button" class="back-link" @click="goHome">
-              ← Tus eventos
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon refresh-btn"
-              :class="{ spinning: refreshing }"
-              title="Actualizar datos"
-              aria-label="Actualizar datos"
-              @click="refreshActiveEvent(true)"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-                <polyline points="21 3 21 8 16 8" />
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
               </svg>
+              Eventos
             </button>
-          </div>
 
-          <div class="detail-header">
-            <div>
-              <h1 class="detail-title">{{ activeEvent.name }}</h1>
-              <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
-            </div>
-            <label v-if="activeEvent.participants.length > 0" class="identity-pill">
-              <span class="identity-label">Soy</span>
-              <select
-                class="identity-select"
-                :value="myParticipantId ? String(myParticipantId) : ''"
-                aria-label="¿Quién eres en este evento?"
-                @change="
-                  handleSetMyParticipant(
-                    ($event.target as HTMLSelectElement).value
-                      ? Number(($event.target as HTMLSelectElement).value)
-                      : null,
-                  )
-                "
+            <div class="detail-top-right">
+              <label v-if="activeEvent.participants.length > 0" class="identity-pill">
+                <span v-if="myParticipantInitials" class="identity-dot" aria-hidden="true">
+                  {{ myParticipantInitials }}
+                </span>
+                <span class="identity-label">Soy</span>
+                <select
+                  class="identity-select"
+                  :value="myParticipantId ? String(myParticipantId) : ''"
+                  aria-label="¿Quién eres en este evento?"
+                  @change="
+                    handleSetMyParticipant(
+                      ($event.target as HTMLSelectElement).value
+                        ? Number(($event.target as HTMLSelectElement).value)
+                        : null,
+                    )
+                  "
+                >
+                  <option value="">Elegir...</option>
+                  <option v-for="p in activeEvent.participants" :key="p.id" :value="String(p.id)">
+                    {{ p.name }}
+                  </option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon refresh-btn"
+                :class="{ spinning: refreshing }"
+                title="Actualizar datos"
+                aria-label="Actualizar datos"
+                @click="refreshActiveEvent(true)"
               >
-                <option value="">Elegir...</option>
-                <option v-for="p in activeEvent.participants" :key="p.id" :value="String(p.id)">
-                  {{ p.name }}
-                </option>
-              </select>
-            </label>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+                  <polyline points="21 3 21 8 16 8" />
+                </svg>
+              </button>
+            </div>
           </div>
 
+          <!-- Obsidian Monolith Event Hero -->
+          <section class="event-hero">
+            <div class="event-hero-top">
+              <div>
+                <h1 class="detail-title">{{ activeEvent.name }}</h1>
+                <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
+                <p v-else class="detail-desc">
+                  {{ activeEvent.participants.length }}
+                  {{ activeEvent.participants.length === 1 ? 'participante' : 'participantes' }}
+                </p>
+              </div>
+              <span class="hero-code-chip">
+                <span class="event-live-dot" aria-hidden="true"></span>
+                {{ activeEvent.share_code }}
+              </span>
+            </div>
+
+            <div class="event-hero-stats">
+              <div>
+                <div class="hero-stat-label">Gasto acumulado</div>
+                <div class="hero-big-num">{{ formatCurrency(activeTotalCents, activeEvent.currency) }}</div>
+              </div>
+              <div class="hero-right-stat">
+                <div class="hero-stat-label">Lista comprada</div>
+                <div class="hero-progress-num">
+                  {{ activePurchasedCount }} / {{ activeListItems.length }}
+                </div>
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    :class="{ done: activeListItems.length > 0 && activePurchasedCount === activeListItems.length }"
+                    :style="{ width: `${activeProgressPercent}%` }"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Elastic Morphing Segmented Tabs -->
           <nav class="tabs" aria-label="Secciones del evento">
+            <span
+              class="tabs-thumb"
+              :style="{ transform: `translateX(${activeTabIndex * 100}%)` }"
+              aria-hidden="true"
+            />
             <button
               type="button"
               class="tab-btn"
@@ -660,6 +768,7 @@ onUnmounted(() => {
               @click="activeTab = 'list'"
             >
               Lista
+              <span v-if="activePendingCount > 0" class="tab-badge">{{ activePendingCount }}</span>
             </button>
             <button
               type="button"
@@ -668,6 +777,9 @@ onUnmounted(() => {
               @click="activeTab = 'settlement'"
             >
               Cuadre
+              <span v-if="settlement && settlement.transfers.length > 0" class="tab-badge">
+                {{ settlement.transfers.length }}
+              </span>
             </button>
             <button
               type="button"
@@ -676,6 +788,9 @@ onUnmounted(() => {
               @click="activeTab = 'group'"
             >
               Grupo
+              <span v-if="activeEvent.participants.length > 0" class="tab-badge">
+                {{ activeEvent.participants.length }}
+              </span>
             </button>
           </nav>
 

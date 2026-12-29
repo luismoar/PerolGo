@@ -18,8 +18,32 @@ const progress = ref(0) // 0..1
 let startX = 0
 let maxTravel = 1
 
-const THUMB_SIZE = 36
+const THUMB_SIZE = 38
 const PADDING = 4
+
+function spawnSparks() {
+  if (typeof window === 'undefined') return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const track = trackRef.value
+  if (!track) return
+  const rect = track.getBoundingClientRect()
+  const cx = rect.right - THUMB_SIZE / 2 - PADDING
+  const cy = rect.top + rect.height / 2
+  const colors = ['#00A859', '#FF4419', '#101114', '#19CF78']
+  for (let i = 0; i < 12; i++) {
+    const spark = document.createElement('div')
+    spark.className = 'settle-spark'
+    const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.35
+    const dist = 26 + Math.random() * 34
+    spark.style.left = `${cx}px`
+    spark.style.top = `${cy}px`
+    spark.style.background = colors[i % colors.length]
+    spark.style.setProperty('--dx', `${Math.cos(angle) * dist}px`)
+    spark.style.setProperty('--dy', `${Math.sin(angle) * dist}px`)
+    document.body.appendChild(spark)
+    window.setTimeout(() => spark.remove(), 680)
+  }
+}
 
 function onPointerDown(e: PointerEvent) {
   if (confirmed.value) return
@@ -38,15 +62,20 @@ function onPointerMove(e: PointerEvent) {
   progress.value = Math.max(0, Math.min(1, delta / maxTravel))
 }
 
+function triggerConfirm() {
+  progress.value = 1
+  confirmed.value = true
+  spawnSparks()
+  window.setTimeout(() => {
+    emit('confirm')
+  }, 220)
+}
+
 function finishDrag() {
   if (!dragging.value || confirmed.value) return
   dragging.value = false
-  if (progress.value >= 0.78) {
-    progress.value = 1
-    confirmed.value = true
-    window.setTimeout(() => {
-      emit('confirm')
-    }, 180)
+  if (progress.value >= 0.76) {
+    triggerConfirm()
   } else {
     progress.value = 0
   }
@@ -54,11 +83,7 @@ function finishDrag() {
 
 function onKeyActivate() {
   if (confirmed.value) return
-  progress.value = 1
-  confirmed.value = true
-  window.setTimeout(() => {
-    emit('confirm')
-  }, 180)
+  triggerConfirm()
 }
 
 const thumbStyle = computed(() => {
@@ -78,7 +103,7 @@ const fillStyle = computed(() => {
   }
 })
 
-const labelOpacity = computed(() => Math.max(0, 1 - progress.value * 1.8))
+const labelOpacity = computed(() => Math.max(0, 1 - progress.value * 1.75))
 </script>
 
 <template>
@@ -94,7 +119,9 @@ const labelOpacity = computed(() => Math.max(0, 1 - progress.value * 1.8))
   >
     <div class="slide-fill" :style="fillStyle" aria-hidden="true" />
     <span class="slide-label" :style="{ opacity: labelOpacity }">
-      {{ confirmed ? 'Saldado' : props.label || 'Desliza para saldar' }}
+      <span class="slide-shimmer">
+        {{ confirmed ? 'Saldado ✓' : `${props.label || 'Desliza para saldar'} ››` }}
+      </span>
     </span>
     <div
       class="slide-thumb"
@@ -106,8 +133,8 @@ const labelOpacity = computed(() => Math.max(0, 1 - progress.value * 1.8))
     >
       <svg
         v-if="confirmed"
-        width="16"
-        height="16"
+        width="17"
+        height="17"
         viewBox="0 0 20 20"
         fill="none"
         aria-hidden="true"
@@ -115,23 +142,23 @@ const labelOpacity = computed(() => Math.max(0, 1 - progress.value * 1.8))
         <path
           d="M4.5 10.5L8.2 14.2L15.8 6.5"
           stroke="currentColor"
-          stroke-width="2.5"
+          stroke-width="2.6"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
       </svg>
       <svg
         v-else
-        width="16"
-        height="16"
-        viewBox="0 0 20 20"
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
         fill="none"
         aria-hidden="true"
       >
-        <path
-          d="M4.5 10H15.5M15.5 10L11 5.5M15.5 10L11 14.5"
+        <polyline
+          points="9 18 15 12 9 6"
           stroke="currentColor"
-          stroke-width="2.2"
+          stroke-width="2.6"
           stroke-linecap="round"
           stroke-linejoin="round"
         />

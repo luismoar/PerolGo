@@ -54,7 +54,7 @@ const isIos = computed(() => {
           <span class="onboarding-num">3</span>
           <div>
             <strong>Cuadra, salda y avisa</strong>
-            <p>Calculamos el mínimo número de pagos. Revisa el balance, pulsa <em>Saldar</em> y avisa por WhatsApp en un toque.</p>
+            <p>Calculamos el mínimo número de pagos. Revisa el balance, desliza para saldar y avisa por WhatsApp en un toque.</p>
           </div>
         </li>
       </ol>

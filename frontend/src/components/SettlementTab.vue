@@ -364,16 +364,15 @@ function submitDirectExpense() {
   </div>
 
   <div v-else>
-    <!-- Single clean Total card + quick direct expense button -->
-    <div class="card kpi-card total-banner">
+    <!-- Direct expense action strip (Total gastado lives in Event Hero above) -->
+    <div v-if="event.participants.length > 0" class="card kpi-card total-banner">
       <div>
-        <div class="kpi-label" style="font-size: 0.78rem">Total gastado</div>
-        <div class="kpi-value" style="color: var(--primary); margin-top: 2px">
-          {{ formatCurrency(settlement.total_cents, settlement.currency) }}
+        <div class="kpi-label">Gastos fuera de lista</div>
+        <div class="section-summary" style="margin-top: 2px">
+          Añade un ticket o pago sin pasarlo por Lista
         </div>
       </div>
       <button
-        v-if="event.participants.length > 0"
         type="button"
         class="btn btn-primary btn-sm"
         @click="openExpenseModal"
@@ -385,7 +384,7 @@ function submitDirectExpense() {
     <!-- Personal summary when user selected "Soy..." -->
     <div v-if="myBalance" class="card my-balance-banner">
       <div>
-        <div class="my-balance-title">Tu resumen ({{ myBalance.name }})</div>
+        <div class="my-balance-title">Tu resumen · {{ myBalance.name }}</div>
         <div v-if="myBalance.net_cents < 0" class="my-balance-msg negative">
           Debes {{ formatCurrency(Math.abs(myBalance.net_cents), settlement.currency) }}
         </div>
@@ -395,7 +394,12 @@ function submitDirectExpense() {
         <div v-else class="my-balance-msg">Estás cuadrado</div>
       </div>
       <div v-if="myPendingTransfers.length > 0" class="my-balance-transfers">
-        <span v-for="(t, i) in myPendingTransfers" :key="i" class="my-transfer-chip">
+        <span
+          v-for="(t, i) in myPendingTransfers"
+          :key="i"
+          class="my-transfer-chip"
+          :class="{ owe: t.from_id === myParticipantId }"
+        >
           <template v-if="t.from_id === myParticipantId">
             {{ t.to_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
           </template>

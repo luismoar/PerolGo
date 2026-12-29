@@ -75,9 +75,9 @@ function confirmDeleteEvent() {
 
 <template>
   <div class="group-stack">
-    <!-- Share code + native share link -->
-    <section class="card section-card">
-      <h2 class="section-title" style="margin-bottom: 10px">Código del evento</h2>
+    <!-- Share code + native share link (Obsidian Monolith) -->
+    <section class="invite-monolith">
+      <span class="eyebrow">Código del evento</span>
       <div class="share-box">
         <button
           type="button"
@@ -87,9 +87,14 @@ function confirmDeleteEvent() {
         >
           {{ event.share_code }}
         </button>
-        <button type="button" class="btn btn-primary btn-sm" @click="shareInvite">
-          Compartir enlace
-        </button>
+        <div class="share-actions-row">
+          <button type="button" class="btn btn-primary btn-sm" @click="copyShareCode">
+            Copiar código
+          </button>
+          <button type="button" class="btn btn-monolith-soft btn-sm" @click="shareInvite">
+            Compartir enlace
+          </button>
+        </div>
       </div>
     </section>
 

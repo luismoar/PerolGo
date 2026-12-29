@@ -604,24 +604,26 @@ function confirmDeleteItem() {
     </div>
 
     <!-- Floating Action Bar (appears automatically when 1+ pending checkboxes are selected) -->
-    <div v-if="hasSelection" class="bulk-bar" role="region" aria-label="Acciones de compra">
-      <div class="bulk-bar-info">
-        <strong>{{ selectedIds.length }}</strong>
-        {{ selectedIds.length === 1 ? 'seleccionado' : 'seleccionados' }}
+    <Transition name="dock-pop">
+      <div v-if="hasSelection" class="bulk-bar" role="region" aria-label="Acciones de compra">
+        <div class="bulk-bar-info">
+          <strong>{{ selectedIds.length }}</strong>
+          {{ selectedIds.length === 1 ? 'seleccionado' : 'seleccionados' }}
+        </div>
+        <div class="bulk-bar-actions">
+          <button type="button" class="btn btn-ghost btn-sm" @click="clearSelection">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="btn btn-accent btn-sm"
+            @click="openBulkModal"
+          >
+            {{ selectedIds.length === 1 ? 'Comprar' : 'Precio conjunto' }}
+          </button>
+        </div>
       </div>
-      <div class="bulk-bar-actions">
-        <button type="button" class="btn btn-ghost btn-sm" @click="clearSelection">
-          Cancelar
-        </button>
-        <button
-          type="button"
-          class="btn btn-accent btn-sm"
-          @click="openBulkModal"
-        >
-          {{ selectedIds.length === 1 ? 'Comprar' : 'Precio conjunto' }}
-        </button>
-      </div>
-    </div>
+    </Transition>
 
     <!-- Collective Purchase Modal -->
     <div v-if="showBulkModal" class="modal-backdrop" @click.self="showBulkModal = false">
