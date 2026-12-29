@@ -57,6 +57,12 @@ function confirmDelete() {
     emit('deleteEvent')
   }
 }
+
+function confirmRemoveParticipant(participantId: number, name: string) {
+  if (window.confirm(`¿Quitar a "${name}" del grupo? Se actualizarán sus asignaciones y el reparto.`)) {
+    emit('removeParticipant', participantId)
+  }
+}
 </script>
 
 <template>
@@ -112,7 +118,7 @@ function confirmDelete() {
             type="button"
             class="btn btn-danger-ghost btn-sm"
             :aria-label="`Quitar a ${p.name}`"
-            @click="emit('removeParticipant', p.id)"
+            @click="confirmRemoveParticipant(p.id, p.name)"
           >
             Quitar
           </button>
