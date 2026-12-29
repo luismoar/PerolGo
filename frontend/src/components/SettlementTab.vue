@@ -66,7 +66,7 @@ function handleSettle(t: TransferInstruction) {
 function openExpenseModal() {
   expTitle.value = ''
   expAmount.value = ''
-  expPaidById.value = props.event.participants[0] ? String(props.event.participants[0].id) : ''
+  expPaidById.value = ''
   expSplitMode.value = 'all'
   expSplitIds.value = []
   showExpenseModal.value = true
@@ -318,6 +318,7 @@ function submitDirectExpense() {
           <div class="field">
             <label for="exp-paid-by">Pagado por</label>
             <select id="exp-paid-by" v-model="expPaidById" class="select">
+              <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>

@@ -179,13 +179,8 @@ function openBulkModal() {
     }
     return
   }
-  const firstWithOwner = selectedItems.value.find((i) => i.paid_by_id || i.assigned_to_id)
-  const defaultPayer =
-    firstWithOwner?.paid_by_id ??
-    firstWithOwner?.assigned_to_id ??
-    props.event.participants[0]?.id ??
-    null
-  bulkPaidById.value = defaultPayer ? String(defaultPayer) : ''
+  const firstWithPayer = selectedItems.value.find((i) => i.paid_by_id)
+  bulkPaidById.value = firstWithPayer?.paid_by_id ? String(firstWithPayer.paid_by_id) : ''
   bulkAmount.value = ''
   bulkLabel.value = ''
   bulkSplitMode.value = 'all'
@@ -248,8 +243,7 @@ function openModal(item: ListItem, mode: 'purchase' | 'edit') {
   formQuantity.value = item.quantity
   formNotes.value = item.notes
   formAssignedId.value = item.assigned_to_id ? String(item.assigned_to_id) : ''
-  const defaultPayer = item.paid_by_id ?? item.assigned_to_id ?? props.event.participants[0]?.id ?? null
-  formPaidById.value = defaultPayer ? String(defaultPayer) : ''
+  formPaidById.value = item.paid_by_id ? String(item.paid_by_id) : ''
   formAmount.value = centsToInputValue(item.amount_cents)
   formPurchased.value = mode === 'purchase' ? true : item.purchased
 
@@ -517,7 +511,7 @@ function confirmDeleteItem() {
           <div class="field">
             <label for="bulk-paid-by">Pagado por</label>
             <select id="bulk-paid-by" v-model="bulkPaidById" class="select">
-              <option value="">Sin indicar</option>
+              <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>
@@ -605,7 +599,7 @@ function confirmDeleteItem() {
           <div class="field">
             <label for="edit-paid-by">Pagado por</label>
             <select id="edit-paid-by" v-model="formPaidById" class="select">
-              <option value="">Sin indicar</option>
+              <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
                 {{ p.name }}
               </option>
