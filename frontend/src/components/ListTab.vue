@@ -6,9 +6,11 @@ import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   event: EventDetail
+  myParticipantId: number | null
 }>()
 
 const emit = defineEmits<{
+  setMyParticipant: [participantId: number | null]
   addItem: [
     payload: {
       title: string
@@ -47,7 +49,7 @@ const newTitle = ref('')
 const newQuantity = ref('')
 const newAssignedId = ref<string>('')
 
-const statusFilter = ref<'all' | 'pending' | 'purchased'>('all')
+const statusFilter = ref<'all' | 'pending' | 'purchased' | 'mine'>('all')
 
 // Single purchase / edit modal
 const modalItem = ref<ListItem | null>(null)
@@ -102,10 +104,19 @@ const groupTotals = computed(() => {
 const pendingCount = computed(() => props.event.items.filter((i) => !i.purchased).length)
 const purchasedCount = computed(() => props.event.items.filter((i) => i.purchased).length)
 
+const mineCount = computed(() =>
+  props.myParticipantId
+    ? props.event.items.filter((item) => item.assigned_to_id === props.myParticipantId).length
+    : 0,
+)
+
 const filteredItems = computed(() =>
   props.event.items.filter((item) => {
     if (statusFilter.value === 'pending' && item.purchased) return false
     if (statusFilter.value === 'purchased' && !item.purchased) return false
+    if (statusFilter.value === 'mine') {
+      return props.myParticipantId !== null && item.assigned_to_id === props.myParticipantId
+    }
     return true
   }),
 )
@@ -375,12 +386,43 @@ function confirmDeleteItem() {
         >
           Comprados ({{ purchasedCount }})
         </button>
+        <button
+          v-if="event.participants.length > 0"
+          type="button"
+          class="filter-pill"
+          :class="{ active: statusFilter === 'mine' }"
+          @click="statusFilter = 'mine'"
+        >
+          Me toca a mí<template v-if="myParticipantId !== null"> ({{ mineCount }})</template>
+        </button>
+      </div>
+    </div>
+
+    <!-- Inline identity picker if user taps "Me toca a mí" before choosing who they are -->
+    <div v-if="statusFilter === 'mine' && myParticipantId === null" class="card empty-state" style="padding: 24px 18px">
+      <p style="margin-bottom: 12px">Elige quién eres para ver tus artículos asignados:</p>
+      <div class="split-chips" style="justify-content: center">
+        <button
+          v-for="p in event.participants"
+          :key="p.id"
+          type="button"
+          class="split-chip"
+          @click="emit('setMyParticipant', p.id)"
+        >
+          {{ p.name }}
+        </button>
       </div>
     </div>
 
     <!-- Items -->
-    <div v-if="filteredItems.length === 0" class="card empty-state" style="padding: 32px 18px">
-      <p>No hay artículos aquí.</p>
+    <div v-else-if="filteredItems.length === 0" class="card empty-state" style="padding: 32px 18px">
+      <p>
+        {{
+          statusFilter === 'mine'
+            ? 'No tienes ningún artículo asignado todavía.'
+            : 'No hay artículos aquí.'
+        }}
+      </p>
     </div>
 
     <div v-else class="item-list">

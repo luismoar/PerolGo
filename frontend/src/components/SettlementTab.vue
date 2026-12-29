@@ -4,16 +4,19 @@ import type { EventDetail, SettlementPayment, SettlementResponse, TransferInstru
 import {
   buildExpenseList,
   buildShareSummary,
+  centsToInputValue,
   formatCurrency,
   getInitials,
   groupBreakdownEntries,
   parseEuroToCents,
+  type ExpenseListEntry,
 } from '../utils/format'
 import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   event: EventDetail
   settlement: SettlementResponse | null
+  myParticipantId: number | null
 }>()
 
 const emit = defineEmits<{
@@ -30,10 +33,31 @@ const emit = defineEmits<{
       split_between_ids?: number[] | null
     },
   ]
+  updateItem: [
+    itemId: number,
+    payload: {
+      title?: string
+      paid_by_id?: number | null
+      amount_cents?: number
+      split_between_ids?: number[] | null
+    },
+  ]
+  bulkPurchase: [
+    payload: {
+      item_ids: number[]
+      paid_by_id: number | null
+      amount_cents: number
+      group_label?: string
+      split_between_ids?: number[] | null
+    },
+  ]
+  deleteItems: [itemIds: number[]]
 }>()
 
 const expandedParticipantId = ref<number | null>(null)
+const expandedExpenseKey = ref<string | null>(null)
 const pendingUndoPayment = ref<SettlementPayment | null>(null)
+const pendingDeleteExpense = ref<ExpenseListEntry | null>(null)
 
 function confirmUndoPayment() {
   if (!pendingUndoPayment.value) return
@@ -42,8 +66,19 @@ function confirmUndoPayment() {
   emit('undoPayment', id)
 }
 
-// Direct expense modal (without adding to shopping list first)
+function confirmDeleteExpense() {
+  if (!pendingDeleteExpense.value) return
+  const ids = pendingDeleteExpense.value.items.map((i) => i.id)
+  pendingDeleteExpense.value = null
+  showExpenseModal.value = false
+  editingExpense.value = null
+  expandedExpenseKey.value = null
+  emit('deleteItems', ids)
+}
+
+// Unified Direct Expense / Edit Expense & Ticket modal
 const showExpenseModal = ref(false)
+const editingExpense = ref<ExpenseListEntry | null>(null)
 const expTitle = ref('')
 const expAmount = ref('')
 const expPaidById = ref('')
@@ -63,6 +98,18 @@ const expensesTotalCents = computed(() =>
   expenseList.value.reduce((sum, e) => sum + e.amount_cents, 0),
 )
 
+const myBalance = computed(() => {
+  if (!props.myParticipantId || !props.settlement) return null
+  return props.settlement.balances.find((b) => b.participant_id === props.myParticipantId) ?? null
+})
+
+const myPendingTransfers = computed(() => {
+  if (!props.myParticipantId || !props.settlement) return []
+  return props.settlement.transfers.filter(
+    (t) => t.from_id === props.myParticipantId || t.to_id === props.myParticipantId,
+  )
+})
+
 const openSections = ref({
   transfers: true,
   settled: false,
@@ -76,6 +123,14 @@ function toggleSection(key: keyof typeof openSections.value) {
 
 function toggleExpand(participantId: number) {
   expandedParticipantId.value = expandedParticipantId.value === participantId ? null : participantId
+}
+
+function toggleExpenseExpand(exp: ExpenseListEntry) {
+  if (exp.is_group) {
+    expandedExpenseKey.value = expandedExpenseKey.value === exp.key ? null : exp.key
+  } else {
+    openEditExpenseModal(exp)
+  }
 }
 
 function shareSummary() {
@@ -95,12 +150,31 @@ function handleSettle(t: TransferInstruction) {
 }
 
 function openExpenseModal() {
+  editingExpense.value = null
   expTitle.value = ''
   expAmount.value = ''
   expPaidById.value = ''
   expError.value = ''
   expSplitMode.value = 'all'
   expSplitIds.value = []
+  showExpenseModal.value = true
+}
+
+function openEditExpenseModal(exp: ExpenseListEntry) {
+  editingExpense.value = exp
+  expTitle.value = exp.label
+  expAmount.value = centsToInputValue(exp.amount_cents)
+  expPaidById.value = exp.paid_by_id ? String(exp.paid_by_id) : ''
+  expError.value = ''
+
+  const existingSplit = exp.split_between_ids
+  if (existingSplit && existingSplit.length > 0 && existingSplit.length < props.event.participants.length) {
+    expSplitMode.value = 'custom'
+    expSplitIds.value = [...existingSplit]
+  } else {
+    expSplitMode.value = 'all'
+    expSplitIds.value = []
+  }
   showExpenseModal.value = true
 }
 
@@ -126,15 +200,35 @@ function submitDirectExpense() {
       ? [...expSplitIds.value]
       : null
 
-  emit('addDirectExpense', {
-    title,
-    category: 'Varios',
-    purchased: true,
-    paid_by_id: Number(expPaidById.value),
-    amount_cents: amount,
-    split_between_ids: splitPayload,
-  })
+  if (editingExpense.value) {
+    if (editingExpense.value.is_group) {
+      emit('bulkPurchase', {
+        item_ids: editingExpense.value.items.map((i) => i.id),
+        paid_by_id: Number(expPaidById.value),
+        amount_cents: amount,
+        group_label: title,
+        split_between_ids: splitPayload,
+      })
+    } else if (editingExpense.value.items[0]) {
+      emit('updateItem', editingExpense.value.items[0].id, {
+        title,
+        paid_by_id: Number(expPaidById.value),
+        amount_cents: amount,
+        split_between_ids: splitPayload,
+      })
+    }
+  } else {
+    emit('addDirectExpense', {
+      title,
+      category: 'Varios',
+      purchased: true,
+      paid_by_id: Number(expPaidById.value),
+      amount_cents: amount,
+      split_between_ids: splitPayload,
+    })
+  }
   showExpenseModal.value = false
+  editingExpense.value = null
 }
 </script>
 
@@ -160,6 +254,30 @@ function submitDirectExpense() {
       >
         + Gasto directo
       </button>
+    </div>
+
+    <!-- Personal summary when user selected "Soy..." -->
+    <div v-if="myBalance" class="card my-balance-banner">
+      <div>
+        <div class="my-balance-title">Tu resumen ({{ myBalance.name }})</div>
+        <div v-if="myBalance.net_cents < 0" class="my-balance-msg negative">
+          Debes {{ formatCurrency(Math.abs(myBalance.net_cents), settlement.currency) }}
+        </div>
+        <div v-else-if="myBalance.net_cents > 0" class="my-balance-msg positive">
+          Te deben +{{ formatCurrency(myBalance.net_cents, settlement.currency) }}
+        </div>
+        <div v-else class="my-balance-msg">Estás cuadrado</div>
+      </div>
+      <div v-if="myPendingTransfers.length > 0" class="my-balance-transfers">
+        <span v-for="(t, i) in myPendingTransfers" :key="i" class="my-transfer-chip">
+          <template v-if="t.from_id === myParticipantId">
+            → {{ t.to_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
+          </template>
+          <template v-else>
+            ← {{ t.from_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
+          </template>
+        </span>
+      </div>
     </div>
 
     <div v-if="settlement.unassigned_expense_cents > 0" class="notice-box">
@@ -405,23 +523,74 @@ function submitDirectExpense() {
           <div class="accordion-inner">
             <div class="section-content-pad">
               <div class="expense-list">
-                <div v-for="exp in expenseList" :key="exp.key" class="expense-row">
-                  <div class="expense-info">
-                    <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
-                      {{ getInitials(exp.payer_name) }}
-                    </span>
-                    <div class="expense-meta">
-                      <span class="expense-title">{{ exp.label }}</span>
-                      <span class="expense-sub">
-                        Pagó {{ exp.payer_name }}
-                        <template v-if="exp.is_group"> · Ticket ({{ exp.item_count }} art.)</template>
-                        <template v-else-if="exp.is_direct"> · Directo</template>
+                <div v-for="exp in expenseList" :key="exp.key" class="expense-card">
+                  <button
+                    type="button"
+                    class="expense-row-btn"
+                    :aria-expanded="exp.is_group ? expandedExpenseKey === exp.key : undefined"
+                    @click="toggleExpenseExpand(exp)"
+                  >
+                    <div class="expense-info">
+                      <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
+                        {{ getInitials(exp.payer_name) }}
                       </span>
+                      <div class="expense-meta">
+                        <span class="expense-title">{{ exp.label }}</span>
+                        <span class="expense-sub">
+                          Pagó {{ exp.payer_name }}
+                          <template v-if="exp.is_group"> · Ticket ({{ exp.item_count }} art.)</template>
+                          <template v-else-if="exp.is_direct"> · Directo</template>
+                        </span>
+                      </div>
+                    </div>
+                    <div class="section-toggle-right">
+                      <span class="expense-amount">
+                        {{ formatCurrency(exp.amount_cents, settlement.currency) }}
+                      </span>
+                      <span
+                        v-if="exp.is_group"
+                        class="chevron"
+                        :class="{ open: expandedExpenseKey === exp.key }"
+                        aria-hidden="true"
+                      >
+                        ▾
+                      </span>
+                      <span v-else class="expense-edit-hint" aria-hidden="true">›</span>
+                    </div>
+                  </button>
+
+                  <div
+                    v-if="exp.is_group"
+                    class="accordion-body"
+                    :class="{ open: expandedExpenseKey === exp.key }"
+                  >
+                    <div class="accordion-inner">
+                      <div class="ticket-detail">
+                        <ul class="breakdown-list">
+                          <li v-for="it in exp.items" :key="it.id">
+                            <span>{{ it.title }}</span>
+                            <strong>{{ formatCurrency(it.amount_cents, settlement.currency) }}</strong>
+                          </li>
+                        </ul>
+                        <div class="ticket-actions">
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            @click="openEditExpenseModal(exp)"
+                          >
+                            Editar ticket
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-danger-ghost btn-sm"
+                            @click="pendingDeleteExpense = exp"
+                          >
+                            Eliminar
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <span class="expense-amount">
-                    {{ formatCurrency(exp.amount_cents, settlement.currency) }}
-                  </span>
                 </div>
               </div>
             </div>
@@ -430,19 +599,35 @@ function submitDirectExpense() {
       </section>
     </template>
 
-    <!-- Direct Expense Modal -->
-    <div v-if="showExpenseModal" class="modal-backdrop" @click.self="showExpenseModal = false">
-      <form class="modal-panel" @submit.prevent="submitDirectExpense">
-        <h3>Añadir gasto directo</h3>
+    <!-- Unified Add / Edit Expense & Ticket Modal -->
+    <div v-if="showExpenseModal" class="modal-backdrop" @click.self="showExpenseModal = false" @touchmove.self.prevent>
+      <form
+        class="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="editingExpense ? (editingExpense.is_group ? 'Editar ticket' : 'Editar gasto') : 'Añadir gasto directo'"
+        @submit.prevent="submitDirectExpense"
+      >
+        <h3>
+          {{
+            editingExpense
+              ? editingExpense.is_group
+                ? 'Editar ticket'
+                : 'Editar gasto'
+              : 'Añadir gasto directo'
+          }}
+        </h3>
 
         <div class="field">
-          <label for="exp-title">Concepto</label>
+          <label for="exp-title">
+            {{ editingExpense?.is_group ? 'Título del ticket' : 'Concepto' }}
+          </label>
           <input
             id="exp-title"
             v-model="expTitle"
             class="input"
             type="text"
-            placeholder="Ej. Hielo, aparcamiento, gasolina..."
+            :placeholder="editingExpense?.is_group ? 'Ej. Mercadona, carnicería...' : 'Ej. Hielo, aparcamiento, gasolina...'"
             required
           />
         </div>
@@ -512,17 +697,27 @@ function submitDirectExpense() {
           </div>
         </div>
 
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" @click="showExpenseModal = false">
-            Cancelar
-          </button>
+        <div class="modal-actions modal-actions-spread">
           <button
-            type="submit"
-            class="btn btn-primary"
-            :disabled="expSplitMode === 'custom' && expSplitIds.length === 0"
+            v-if="editingExpense"
+            type="button"
+            class="btn btn-danger-ghost modal-delete-btn"
+            @click="pendingDeleteExpense = editingExpense"
           >
-            Guardar gasto
+            {{ editingExpense.is_group ? 'Eliminar ticket' : 'Eliminar gasto' }}
           </button>
+          <div class="modal-actions-main">
+            <button type="button" class="btn btn-secondary" @click="showExpenseModal = false">
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="expSplitMode === 'custom' && expSplitIds.length === 0"
+            >
+              {{ editingExpense ? 'Guardar cambios' : 'Guardar gasto' }}
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -535,6 +730,20 @@ function submitDirectExpense() {
       :danger="true"
       @cancel="pendingUndoPayment = null"
       @confirm="confirmUndoPayment"
+    />
+
+    <ConfirmModal
+      :open="pendingDeleteExpense !== null"
+      :title="pendingDeleteExpense?.is_group ? 'Eliminar ticket' : 'Eliminar gasto'"
+      :message="
+        pendingDeleteExpense?.is_group
+          ? `¿Eliminar el ticket «${pendingDeleteExpense.label}» y sus ${pendingDeleteExpense.item_count} artículos?`
+          : `¿Eliminar «${pendingDeleteExpense?.label ?? ''}» (${formatCurrency(pendingDeleteExpense?.amount_cents ?? 0, settlement.currency)})?`
+      "
+      confirm-label="Eliminar"
+      :danger="true"
+      @cancel="pendingDeleteExpense = null"
+      @confirm="confirmDeleteExpense"
     />
   </div>
 </template>

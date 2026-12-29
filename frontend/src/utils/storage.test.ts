@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildEventShareUrl,
+  getMyParticipantId,
   hasSeenOnboarding,
   loadSavedCodes,
   markOnboardingSeen,
   removeSavedCode,
   saveCode,
+  setMyParticipantId,
 } from './storage'
 
 function createMemoryStorage(): Storage {
@@ -51,5 +53,17 @@ describe('storage utilities', () => {
     expect(hasSeenOnboarding(store)).toBe(false)
     markOnboardingSeen(store)
     expect(hasSeenOnboarding(store)).toBe(true)
+  })
+
+  it('persists and clears user identity per event share code', () => {
+    const store = createMemoryStorage()
+    expect(getMyParticipantId('elpy3h', store)).toBeNull()
+
+    setMyParticipantId(' elpy3h ', 4, store)
+    expect(getMyParticipantId('ELPY3H', store)).toBe(4)
+    expect(getMyParticipantId('OTHER', store)).toBeNull()
+
+    setMyParticipantId('ELPY3H', null, store)
+    expect(getMyParticipantId('ELPY3H', store)).toBeNull()
   })
 })

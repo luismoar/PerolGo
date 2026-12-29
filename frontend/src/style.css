@@ -1877,6 +1877,134 @@ body:has(.modal-backdrop) {
   color: var(--text);
 }
 
+/* Identity ("Soy...") selector pill */
+.identity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+
+.identity-label {
+  white-space: nowrap;
+}
+
+.identity-select {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+  padding-right: 2px;
+  max-width: 140px;
+}
+
+.identity-select:focus {
+  outline: none;
+}
+
+/* Personal summary banner in Cuadre */
+.my-balance-banner {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  background: var(--surface);
+  border-left: 4px solid var(--primary);
+}
+
+.my-balance-title {
+  font-size: 0.78rem;
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.my-balance-msg {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.my-balance-msg.positive {
+  color: var(--primary);
+}
+
+.my-balance-msg.negative {
+  color: #b84233;
+}
+
+.my-balance-transfers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.my-transfer-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+/* Expandable & editable expense cards in Gastos */
+.expense-card {
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.expense-row-btn {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+
+.expense-edit-hint {
+  color: var(--text-soft);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.ticket-detail {
+  border-top: 1px solid var(--border);
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+  font-size: 0.84rem;
+}
+
+.ticket-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 
 
 

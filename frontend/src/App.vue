@@ -11,16 +11,19 @@ import { formatCurrency } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
+  getMyParticipantId,
   hasSeenOnboarding,
   loadSavedCodes,
   markOnboardingSeen,
   removeSavedCode,
   saveCode,
+  setMyParticipantId,
 } from './utils/storage'
 
 const events = ref<EventSummary[]>([])
 const activeEvent = ref<EventDetail | null>(null)
 const settlement = ref<SettlementResponse | null>(null)
+const myParticipantId = ref<number | null>(null)
 const activeTab = ref<'list' | 'settlement' | 'group'>('list')
 const loading = ref(true)
 const refreshing = ref(false)
@@ -124,6 +127,21 @@ async function loadEvents() {
   }
 }
 
+function syncMyIdentity(detail: EventDetail) {
+  const saved = getMyParticipantId(detail.share_code)
+  if (saved !== null && detail.participants.some((p) => p.id === saved)) {
+    myParticipantId.value = saved
+  } else {
+    myParticipantId.value = null
+  }
+}
+
+function handleSetMyParticipant(participantId: number | null) {
+  if (!activeEvent.value) return
+  myParticipantId.value = participantId
+  setMyParticipantId(activeEvent.value.share_code, participantId)
+}
+
 async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' = 'list') {
   loading.value = true
   errorMessage.value = ''
@@ -135,6 +153,7 @@ async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' =
     saveCode(detail.share_code)
     activeEvent.value = detail
     settlement.value = settled
+    syncMyIdentity(detail)
     activeTab.value = tab
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo abrir el evento.', true)
@@ -151,6 +170,7 @@ async function refreshActiveEvent(showFeedback = false) {
     const [detail, settled] = await Promise.all([api.getEvent(id), api.getSettlement(id)])
     activeEvent.value = detail
     settlement.value = settled
+    syncMyIdentity(detail)
     if (showFeedback) notify('Datos actualizados')
   } catch (err) {
     if (showFeedback) {
@@ -164,6 +184,7 @@ async function refreshActiveEvent(showFeedback = false) {
 async function goHome() {
   activeEvent.value = null
   settlement.value = null
+  myParticipantId.value = null
   await loadEvents()
 }
 
@@ -310,6 +331,18 @@ async function handleDeleteItem(itemId: number) {
     notify('Artículo eliminado')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo eliminar el artículo.', true)
+  }
+}
+
+async function handleDeleteItems(itemIds: number[]) {
+  if (!activeEvent.value || itemIds.length === 0) return
+  try {
+    const eid = activeEvent.value.id
+    await Promise.all(itemIds.map((id) => api.deleteItem(eid, id)))
+    await refreshActiveEvent()
+    notify(itemIds.length === 1 ? 'Gasto eliminado' : 'Ticket eliminado')
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'No se pudo eliminar el gasto.', true)
   }
 }
 
@@ -587,6 +620,26 @@ onUnmounted(() => {
             <h1 class="detail-title">{{ activeEvent.name }}</h1>
             <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
           </div>
+          <label v-if="activeEvent.participants.length > 0" class="identity-pill">
+            <span class="identity-label">Soy</span>
+            <select
+              class="identity-select"
+              :value="myParticipantId ? String(myParticipantId) : ''"
+              aria-label="¿Quién eres en este evento?"
+              @change="
+                handleSetMyParticipant(
+                  ($event.target as HTMLSelectElement).value
+                    ? Number(($event.target as HTMLSelectElement).value)
+                    : null,
+                )
+              "
+            >
+              <option value="">Elegir...</option>
+              <option v-for="p in activeEvent.participants" :key="p.id" :value="String(p.id)">
+                {{ p.name }}
+              </option>
+            </select>
+          </label>
         </div>
 
         <nav class="tabs" aria-label="Secciones del evento">
@@ -619,6 +672,8 @@ onUnmounted(() => {
         <ListTab
           v-if="activeTab === 'list'"
           :event="activeEvent"
+          :my-participant-id="myParticipantId"
+          @set-my-participant="handleSetMyParticipant"
           @add-item="handleAddItem"
           @update-item="handleUpdateItem"
           @delete-item="handleDeleteItem"
@@ -628,10 +683,14 @@ onUnmounted(() => {
           v-else-if="activeTab === 'settlement'"
           :event="activeEvent"
           :settlement="settlement"
+          :my-participant-id="myParticipantId"
           @share-text="handleShareText"
           @settle="handleSettleTransfer"
           @undo-payment="handleUndoPayment"
           @add-direct-expense="handleAddDirectExpense"
+          @update-item="handleUpdateItem"
+          @bulk-purchase="handleBulkPurchase"
+          @delete-items="handleDeleteItems"
         />
         <GroupTab
           v-else

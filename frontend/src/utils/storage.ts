@@ -87,3 +87,49 @@ export function markOnboardingSeen(storage: Storage | null = getStorage()): void
     // Ignore quota/security errors
   }
 }
+
+const IDENTITY_KEY = 'perolgo_my_identity'
+
+function loadIdentityMap(storage: Storage | null): Record<string, number> {
+  if (!storage) return {}
+  try {
+    const raw = storage.getItem(IDENTITY_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, number>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+export function getMyParticipantId(
+  shareCode: string,
+  storage: Storage | null = getStorage(),
+): number | null {
+  const key = normalizeCode(shareCode)
+  if (!key) return null
+  const val = loadIdentityMap(storage)[key]
+  return typeof val === 'number' && Number.isFinite(val) ? val : null
+}
+
+export function setMyParticipantId(
+  shareCode: string,
+  participantId: number | null,
+  storage: Storage | null = getStorage(),
+): void {
+  const key = normalizeCode(shareCode)
+  if (!key || !storage) return
+  const map = loadIdentityMap(storage)
+  if (participantId === null) {
+    delete map[key]
+  } else {
+    map[key] = participantId
+  }
+  try {
+    storage.setItem(IDENTITY_KEY, JSON.stringify(map))
+  } catch {
+    // Ignore quota/security errors
+  }
+}

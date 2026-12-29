@@ -92,18 +92,22 @@ export function groupBreakdownEntries(entries: ShareBreakdownItem[]): GroupedBre
 export interface ExpenseListEntry {
   key: string
   label: string
+  paid_by_id: number | null
   payer_name: string
   payer_color: string
   amount_cents: number
   is_group: boolean
   item_count: number
   is_direct: boolean
+  split_between_ids: number[] | null
+  items: ListItem[]
 }
 
 /**
  * Builds the chronological list of registered expenses: items bought together
- * in a ticket are collapsed under the ticket title, while single and direct
- * expenses appear individually with who paid for them.
+ * in a ticket are collapsed under the ticket title (keeping their underlying
+ * items for expand/edit/delete), while single and direct expenses appear
+ * individually with who paid for them.
  */
 export function buildExpenseList(
   items: ListItem[],
@@ -129,17 +133,21 @@ export function buildExpenseList(
       if (existingIdx !== undefined) {
         result[existingIdx].amount_cents += item.amount_cents
         result[existingIdx].item_count += 1
+        result[existingIdx].items.push(item)
       } else {
         groupIndex.set(groupKey, result.length)
         result.push({
           key: groupKey,
           label: groupLabel || 'Ticket conjunto',
+          paid_by_id: item.paid_by_id,
           payer_name: payerName,
           payer_color: payerColor,
           amount_cents: item.amount_cents,
           is_group: true,
           item_count: 1,
           is_direct: false,
+          split_between_ids: item.split_between_ids ?? null,
+          items: [item],
         })
       }
     } else {
@@ -151,12 +159,15 @@ export function buildExpenseList(
       result.push({
         key: `item:${item.id}`,
         label: item.title,
+        paid_by_id: item.paid_by_id,
         payer_name: payerName,
         payer_color: payerColor,
         amount_cents: item.amount_cents,
         is_group: false,
         item_count: 1,
         is_direct: isDirect,
+        split_between_ids: item.split_between_ids ?? null,
+        items: [item],
       })
     }
   }

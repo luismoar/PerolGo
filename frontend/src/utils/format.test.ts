@@ -141,27 +141,32 @@ describe('format utilities', () => {
       ],
       participants,
     )
-    expect(list).toEqual([
-      {
-        key: 'gid:g1',
-        label: 'Mercadona',
-        payer_name: 'Luis',
-        payer_color: '#3D6B8E',
-        amount_cents: 755,
-        is_group: true,
-        item_count: 2,
-        is_direct: false,
-      },
-      {
-        key: 'item:12',
-        label: 'Gasolina',
-        payer_name: 'Clara',
-        payer_color: '#3B6E4C',
-        amount_cents: 1500,
-        is_group: false,
-        item_count: 1,
-        is_direct: true,
-      },
-    ])
+    expect(list).toHaveLength(2)
+    expect(list[0]).toMatchObject({
+      key: 'gid:g1',
+      label: 'Mercadona',
+      paid_by_id: 1,
+      payer_name: 'Luis',
+      payer_color: '#3D6B8E',
+      amount_cents: 755,
+      is_group: true,
+      item_count: 2,
+      is_direct: false,
+      split_between_ids: null,
+    })
+    expect(list[0].items.map((i) => i.title)).toEqual(['Pan', 'Queso'])
+    expect(list[1]).toMatchObject({
+      key: 'item:12',
+      label: 'Gasolina',
+      paid_by_id: 2,
+      payer_name: 'Clara',
+      payer_color: '#3B6E4C',
+      amount_cents: 1500,
+      is_group: false,
+      item_count: 1,
+      is_direct: true,
+      split_between_ids: null,
+    })
+    expect(list[1].items.map((i) => i.id)).toEqual([12])
   })
 })
