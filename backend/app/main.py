@@ -1,0 +1,411 @@
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import Session, select
+
+from .database import create_db_and_tables, engine, get_session
+from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant
+from .schemas import (
+    EventCreate,
+    EventDetail,
+    EventSummary,
+    EventUpdate,
+    ListItemCreate,
+    ListItemRead,
+    ListItemUpdate,
+    ParticipantBalance,
+    ParticipantCreate,
+    ParticipantRead,
+    SettlementResponse,
+    TransferInstruction,
+)
+from .seed import seed_demo_data
+from .settlement import ParticipantInfo, compute_settlement
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    create_db_and_tables()
+    if os.getenv("PEROLGO_SEED", "1") != "0":
+        with Session(engine) as session:
+            seed_demo_data(session)
+    yield
+
+
+app = FastAPI(
+    title="PerolGo API",
+    description="API para listas compartidas y cuadre mínimo de cuentas entre amigos.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+raw_origins = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+)
+allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def _get_event_or_404(session: Session, event_id: int) -> Event:
+    event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Evento no encontrado.")
+    return event
+
+
+def _validate_participant_in_event(
+    session: Session,
+    event_id: int,
+    participant_id: int | None,
+) -> None:
+    if participant_id is None:
+        return
+    participant = session.get(Participant, participant_id)
+    if participant is None or participant.event_id != event_id:
+        raise HTTPException(
+            status_code=400,
+            detail="El participante seleccionado no pertenece a este evento.",
+        )
+
+
+def _build_event_detail(session: Session, event: Event) -> EventDetail:
+    participants = session.exec(
+        select(Participant).where(Participant.event_id == event.id).order_by(Participant.id)
+    ).all()
+    items = session.exec(
+        select(ListItem).where(ListItem.event_id == event.id).order_by(ListItem.purchased, ListItem.id)
+    ).all()
+    return EventDetail(
+        id=event.id,
+        name=event.name,
+        description=event.description,
+        currency=event.currency,
+        share_code=event.share_code,
+        created_at=event.created_at,
+        participants=[ParticipantRead.model_validate(p) for p in participants],
+        items=[ListItemRead.model_validate(item) for item in items],
+    )
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "service": "perolgo-api"}
+
+
+@app.get("/api/events", response_model=list[EventSummary])
+def list_events(session: Session = Depends(get_session)) -> list[EventSummary]:
+    events = session.exec(select(Event).order_by(Event.created_at.desc(), Event.id.desc())).all()
+    summaries: list[EventSummary] = []
+    for event in events:
+        participants = session.exec(
+            select(Participant).where(Participant.event_id == event.id)
+        ).all()
+        items = session.exec(
+            select(ListItem).where(ListItem.event_id == event.id)
+        ).all()
+        purchased_items = [item for item in items if item.purchased]
+        total_cents = sum(item.amount_cents for item in purchased_items if item.paid_by_id is not None)
+        summaries.append(
+            EventSummary(
+                id=event.id,
+                name=event.name,
+                description=event.description,
+                currency=event.currency,
+                share_code=event.share_code,
+                created_at=event.created_at,
+                participant_count=len(participants),
+                item_count=len(items),
+                purchased_count=len(purchased_items),
+                total_cents=total_cents,
+            )
+        )
+    return summaries
+
+
+@app.post("/api/events", response_model=EventDetail, status_code=status.HTTP_201_CREATED)
+def create_event(payload: EventCreate, session: Session = Depends(get_session)) -> EventDetail:
+    event = Event(
+        name=payload.name,
+        description=payload.description.strip(),
+        currency=payload.currency.upper(),
+    )
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+
+    seen_names: set[str] = set()
+    color_index = 0
+    for raw_name in payload.participants:
+        cleaned = raw_name.strip()
+        if not cleaned or cleaned.lower() in seen_names:
+            continue
+        seen_names.add(cleaned.lower())
+        session.add(
+            Participant(
+                event_id=event.id,
+                name=cleaned,
+                color=PARTICIPANT_PALETTE[color_index % len(PARTICIPANT_PALETTE)],
+            )
+        )
+        color_index += 1
+
+    if color_index > 0:
+        session.commit()
+
+    return _build_event_detail(session, event)
+
+
+@app.get("/api/events/by-code/{share_code}", response_model=EventDetail)
+def get_event_by_code(share_code: str, session: Session = Depends(get_session)) -> EventDetail:
+    event = session.exec(
+        select(Event).where(Event.share_code == share_code.upper().strip())
+    ).first()
+    if event is None:
+        raise HTTPException(status_code=404, detail="No existe ningún evento con ese código.")
+    return _build_event_detail(session, event)
+
+
+@app.get("/api/events/{event_id}", response_model=EventDetail)
+def get_event(event_id: int, session: Session = Depends(get_session)) -> EventDetail:
+    event = _get_event_or_404(session, event_id)
+    return _build_event_detail(session, event)
+
+
+@app.patch("/api/events/{event_id}", response_model=EventDetail)
+def update_event(
+    event_id: int,
+    payload: EventUpdate,
+    session: Session = Depends(get_session),
+) -> EventDetail:
+    event = _get_event_or_404(session, event_id)
+    if payload.name is not None:
+        event.name = payload.name
+    if payload.description is not None:
+        event.description = payload.description.strip()
+    if payload.currency is not None:
+        event.currency = payload.currency.upper()
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return _build_event_detail(session, event)
+
+
+@app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(event_id: int, session: Session = Depends(get_session)) -> Response:
+    event = _get_event_or_404(session, event_id)
+    session.delete(event)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/events/{event_id}/participants",
+    response_model=ParticipantRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_participant(
+    event_id: int,
+    payload: ParticipantCreate,
+    session: Session = Depends(get_session),
+) -> ParticipantRead:
+    _get_event_or_404(session, event_id)
+    existing = session.exec(
+        select(Participant).where(Participant.event_id == event_id)
+    ).all()
+    if any(p.name.lower() == payload.name.lower() for p in existing):
+        raise HTTPException(
+            status_code=409,
+            detail="Ya existe un participante con ese nombre en este evento.",
+        )
+    color = payload.color or PARTICIPANT_PALETTE[len(existing) % len(PARTICIPANT_PALETTE)]
+    participant = Participant(event_id=event_id, name=payload.name, color=color)
+    session.add(participant)
+    session.commit()
+    session.refresh(participant)
+    return ParticipantRead.model_validate(participant)
+
+
+@app.delete(
+    "/api/events/{event_id}/participants/{participant_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_participant(
+    event_id: int,
+    participant_id: int,
+    session: Session = Depends(get_session),
+) -> Response:
+    _get_event_or_404(session, event_id)
+    participant = session.get(Participant, participant_id)
+    if participant is None or participant.event_id != event_id:
+        raise HTTPException(status_code=404, detail="Participante no encontrado.")
+
+    items = session.exec(select(ListItem).where(ListItem.event_id == event_id)).all()
+    for item in items:
+        changed = False
+        if item.assigned_to_id == participant_id:
+            item.assigned_to_id = None
+            changed = True
+        if item.paid_by_id == participant_id:
+            item.paid_by_id = None
+            changed = True
+        if changed:
+            session.add(item)
+
+    session.delete(participant)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/events/{event_id}/items",
+    response_model=ListItemRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_item(
+    event_id: int,
+    payload: ListItemCreate,
+    session: Session = Depends(get_session),
+) -> ListItemRead:
+    _get_event_or_404(session, event_id)
+    _validate_participant_in_event(session, event_id, payload.assigned_to_id)
+    _validate_participant_in_event(session, event_id, payload.paid_by_id)
+
+    paid_by_id = payload.paid_by_id
+    if payload.purchased and paid_by_id is None:
+        paid_by_id = payload.assigned_to_id
+
+    item = ListItem(
+        event_id=event_id,
+        title=payload.title,
+        category=payload.category.strip() or "Varios",
+        quantity=payload.quantity.strip(),
+        notes=payload.notes.strip(),
+        assigned_to_id=payload.assigned_to_id,
+        purchased=payload.purchased,
+        paid_by_id=paid_by_id,
+        amount_cents=payload.amount_cents if payload.purchased else payload.amount_cents,
+    )
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return ListItemRead.model_validate(item)
+
+
+@app.patch("/api/events/{event_id}/items/{item_id}", response_model=ListItemRead)
+def update_item(
+    event_id: int,
+    item_id: int,
+    payload: ListItemUpdate,
+    session: Session = Depends(get_session),
+) -> ListItemRead:
+    _get_event_or_404(session, event_id)
+    item = session.get(ListItem, item_id)
+    if item is None or item.event_id != event_id:
+        raise HTTPException(status_code=404, detail="Artículo no encontrado.")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "assigned_to_id" in data:
+        _validate_participant_in_event(session, event_id, data["assigned_to_id"])
+        item.assigned_to_id = data["assigned_to_id"]
+    if "paid_by_id" in data:
+        _validate_participant_in_event(session, event_id, data["paid_by_id"])
+        item.paid_by_id = data["paid_by_id"]
+    if "title" in data and data["title"] is not None:
+        item.title = data["title"]
+    if "category" in data and data["category"] is not None:
+        item.category = data["category"].strip() or "Varios"
+    if "quantity" in data and data["quantity"] is not None:
+        item.quantity = data["quantity"].strip()
+    if "notes" in data and data["notes"] is not None:
+        item.notes = data["notes"].strip()
+    if "amount_cents" in data and data["amount_cents"] is not None:
+        item.amount_cents = data["amount_cents"]
+    if "purchased" in data and data["purchased"] is not None:
+        item.purchased = data["purchased"]
+        if item.purchased and item.paid_by_id is None and item.assigned_to_id is not None:
+            item.paid_by_id = item.assigned_to_id
+
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return ListItemRead.model_validate(item)
+
+
+@app.delete(
+    "/api/events/{event_id}/items/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_item(
+    event_id: int,
+    item_id: int,
+    session: Session = Depends(get_session),
+) -> Response:
+    _get_event_or_404(session, event_id)
+    item = session.get(ListItem, item_id)
+    if item is None or item.event_id != event_id:
+        raise HTTPException(status_code=404, detail="Artículo no encontrado.")
+    session.delete(item)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.get("/api/events/{event_id}/settlement", response_model=SettlementResponse)
+def get_settlement(
+    event_id: int,
+    session: Session = Depends(get_session),
+) -> SettlementResponse:
+    event = _get_event_or_404(session, event_id)
+    participants = session.exec(
+        select(Participant).where(Participant.event_id == event_id).order_by(Participant.id)
+    ).all()
+    items = session.exec(
+        select(ListItem).where(ListItem.event_id == event_id, ListItem.purchased == True)  # noqa: E712
+    ).all()
+
+    result = compute_settlement(
+        participants=[ParticipantInfo(id=p.id, name=p.name, color=p.color) for p in participants],
+        expenses=[(item.paid_by_id, item.amount_cents) for item in items],
+    )
+
+    return SettlementResponse(
+        event_id=event.id,
+        currency=event.currency,
+        total_cents=result.total_cents,
+        participant_count=result.participant_count,
+        average_share_cents=result.average_share_cents,
+        unassigned_expense_cents=result.unassigned_expense_cents,
+        algorithm=result.algorithm,
+        balances=[
+            ParticipantBalance(
+                participant_id=b.participant_id,
+                name=b.name,
+                color=b.color,
+                paid_cents=b.paid_cents,
+                share_cents=b.share_cents,
+                net_cents=b.net_cents,
+            )
+            for b in result.balances
+        ],
+        transfers=[
+            TransferInstruction(
+                from_id=t.from_id,
+                from_name=t.from_name,
+                from_color=t.from_color,
+                to_id=t.to_id,
+                to_name=t.to_name,
+                to_color=t.to_color,
+                amount_cents=t.amount_cents,
+            )
+            for t in result.transfers
+        ],
+    )
