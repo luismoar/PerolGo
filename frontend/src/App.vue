@@ -352,6 +352,7 @@ async function handleBulkPurchase(payload: {
   amount_cents: number
   group_label?: string
   split_between_ids?: number[] | null
+  item_amounts_cents?: Record<number, number> | null
 }) {
   if (!activeEvent.value) return
   try {

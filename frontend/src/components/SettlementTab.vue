@@ -51,6 +51,7 @@ const emit = defineEmits<{
       amount_cents: number
       group_label?: string
       split_between_ids?: number[] | null
+      item_amounts_cents?: Record<number, number> | null
     },
   ]
   deleteItems: [itemIds: number[]]
@@ -85,6 +86,8 @@ const expTitle = ref('')
 const expAmount = ref('')
 const expPaidById = ref('')
 const expError = ref('')
+const expItemAmounts = ref<Record<number, string>>({})
+const expItemError = ref('')
 const expSplitMode = ref<'all' | 'custom'>('all')
 const expSplitIds = ref<number[]>([])
 
@@ -167,12 +170,29 @@ function handleSettle(t: TransferInstruction) {
   })
 }
 
+const expCustomTotalCents = computed(() => {
+  if (!editingExpense.value?.is_group) return 0
+  return editingExpense.value.items.reduce(
+    (sum, it) => sum + parseEuroToCents(expItemAmounts.value[it.id] ?? ''),
+    0,
+  )
+})
+
+const isEditingPartialTicket = computed(
+  () =>
+    Boolean(editingExpense.value?.is_group) &&
+    editingExpense.value!.items.length > 1 &&
+    expSplitMode.value === 'custom',
+)
+
 function openExpenseModal() {
   editingExpense.value = null
   expTitle.value = ''
   expAmount.value = ''
   expPaidById.value = ''
   expError.value = ''
+  expItemAmounts.value = {}
+  expItemError.value = ''
   expSplitMode.value = 'all'
   expSplitIds.value = []
   showExpenseModal.value = true
@@ -184,6 +204,13 @@ function openEditExpenseModal(exp: ExpenseListEntry) {
   expAmount.value = centsToInputValue(exp.amount_cents)
   expPaidById.value = exp.paid_by_id ? String(exp.paid_by_id) : ''
   expError.value = ''
+  expItemError.value = ''
+
+  const perItem: Record<number, string> = {}
+  for (const it of exp.items) {
+    perItem[it.id] = centsToInputValue(it.amount_cents)
+  }
+  expItemAmounts.value = perItem
 
   const existingSplit = exp.split_between_ids
   if (existingSplit && existingSplit.length > 0 && existingSplit.length < props.event.participants.length) {
@@ -204,8 +231,7 @@ function toggleSplitParticipant(id: number) {
 
 function submitDirectExpense() {
   const title = expTitle.value.trim()
-  const amount = parseEuroToCents(expAmount.value)
-  if (!title || amount <= 0) return
+  if (!title) return
   if (!expPaidById.value) {
     expError.value = 'El pagador es obligatorio.'
     return
@@ -220,14 +246,41 @@ function submitDirectExpense() {
 
   if (editingExpense.value) {
     if (editingExpense.value.is_group) {
-      emit('bulkPurchase', {
-        item_ids: editingExpense.value.items.map((i) => i.id),
-        paid_by_id: Number(expPaidById.value),
-        amount_cents: amount,
-        group_label: title,
-        split_between_ids: splitPayload,
-      })
+      if (splitPayload !== null && editingExpense.value.items.length > 1) {
+        const perItem: Record<number, number> = {}
+        let total = 0
+        for (const it of editingExpense.value.items) {
+          const cents = parseEuroToCents(expItemAmounts.value[it.id] ?? '')
+          if (cents <= 0) {
+            expItemError.value = 'Introduce el precio de cada artículo por separado.'
+            return
+          }
+          perItem[it.id] = cents
+          total += cents
+        }
+        expItemError.value = ''
+        emit('bulkPurchase', {
+          item_ids: editingExpense.value.items.map((i) => i.id),
+          paid_by_id: Number(expPaidById.value),
+          amount_cents: total,
+          group_label: title,
+          split_between_ids: splitPayload,
+          item_amounts_cents: perItem,
+        })
+      } else {
+        const amount = parseEuroToCents(expAmount.value)
+        if (amount <= 0) return
+        emit('bulkPurchase', {
+          item_ids: editingExpense.value.items.map((i) => i.id),
+          paid_by_id: Number(expPaidById.value),
+          amount_cents: amount,
+          group_label: title,
+          split_between_ids: splitPayload,
+        })
+      }
     } else if (editingExpense.value.items[0]) {
+      const amount = parseEuroToCents(expAmount.value)
+      if (amount <= 0) return
       emit('updateItem', editingExpense.value.items[0].id, {
         title,
         paid_by_id: Number(expPaidById.value),
@@ -236,6 +289,8 @@ function submitDirectExpense() {
       })
     }
   } else {
+    const amount = parseEuroToCents(expAmount.value)
+    if (amount <= 0) return
     emit('addDirectExpense', {
       title,
       category: 'Varios',
@@ -677,8 +732,10 @@ function submitDirectExpense() {
         </div>
 
         <div class="form-grid-2">
-          <div class="field">
-            <label for="exp-amount">Importe (€)</label>
+          <div v-if="!isEditingPartialTicket" class="field">
+            <label for="exp-amount">
+              {{ editingExpense?.is_group ? 'Total del ticket (€)' : 'Importe (€)' }}
+            </label>
             <input
               id="exp-amount"
               v-model="expAmount"
@@ -689,7 +746,7 @@ function submitDirectExpense() {
               required
             />
           </div>
-          <div class="field">
+          <div class="field" :style="isEditingPartialTicket ? 'grid-column: 1 / -1' : ''">
             <label for="exp-paid-by">Pagado por *</label>
             <select
               id="exp-paid-by"
@@ -714,7 +771,7 @@ function submitDirectExpense() {
               type="button"
               class="split-toggle-btn"
               :class="{ active: expSplitMode === 'all' }"
-              @click="expSplitMode = 'all'"
+              @click="expSplitMode = 'all'; expItemError = ''"
             >
               Todos
             </button>
@@ -739,6 +796,32 @@ function submitDirectExpense() {
               {{ p.name }}
             </button>
           </div>
+        </div>
+
+        <!-- Required per-item prices when editing a ticket split among only some participants -->
+        <div v-if="isEditingPartialTicket && editingExpense" class="field">
+          <label>Precio de cada artículo (€) *</label>
+          <p class="per-item-note">
+            Al repartir solo entre algunos participantes, indica el precio de cada artículo por separado.
+          </p>
+          <div class="per-item-list">
+            <div v-for="it in editingExpense.items" :key="it.id" class="per-item-row">
+              <span class="per-item-title">{{ it.title }}</span>
+              <input
+                v-model="expItemAmounts[it.id]"
+                class="input per-item-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="0,00"
+                @input="expItemError = ''"
+              />
+            </div>
+          </div>
+          <p v-if="expItemError" class="field-error" role="alert">{{ expItemError }}</p>
+        </div>
+
+        <div v-if="isEditingPartialTicket && expCustomTotalCents > 0" class="bulk-preview">
+          Total del ticket: <strong>{{ formatCurrency(expCustomTotalCents, settlement.currency) }}</strong>.
         </div>
 
         <div class="modal-actions modal-actions-spread">

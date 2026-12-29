@@ -585,15 +585,34 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
 
         matched.sort(key=lambda i: i["id"])
         count = len(matched)
-        base_cents = payload.amount_cents // count
-        remainder = payload.amount_cents % count
         group_id = secrets.token_hex(4).upper()
         label = payload.group_label.strip() or None
+
+        per_item = payload.item_amounts_cents
+        if split_ids is not None and count > 1 and not per_item:
+            raise HTTPException(
+                status_code=400,
+                detail="Cuando solo participan algunas personas, debes indicar el precio de cada artículo por separado.",
+            )
+
+        if per_item is not None:
+            for item in matched:
+                if per_item.get(item["id"], 0) <= 0:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Introduce un precio válido para cada artículo del ticket.",
+                    )
+
+        base_cents = payload.amount_cents // count
+        remainder = payload.amount_cents % count
 
         for idx, item in enumerate(matched):
             item["purchased"] = True
             item["paid_by_id"] = payload.paid_by_id
-            item["amount_cents"] = base_cents + (1 if idx < remainder else 0)
+            if per_item is not None:
+                item["amount_cents"] = per_item[item["id"]]
+            else:
+                item["amount_cents"] = base_cents + (1 if idx < remainder else 0)
             item["purchase_group_id"] = group_id
             item["purchase_group_label"] = label
             item["split_between_ids"] = split_ids

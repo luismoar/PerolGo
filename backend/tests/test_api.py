@@ -291,3 +291,48 @@ def test_event_creation_anti_abuse_guards(client: TestClient):
     )
     assert other.status_code == 201
 
+
+def test_bulk_purchase_partial_split_requires_per_item_amounts(client: TestClient):
+    ev = client.post(
+        "/api/events",
+        json={"name": "Barbacoa", "participants": ["Luis", "Clara", "Pilar"]},
+    ).json()
+    eid = ev["id"]
+    luis_id, clara_id = ev["participants"][0]["id"], ev["participants"][1]["id"]
+
+    i1 = client.post(f"/api/events/{eid}/items", json={"title": "Cerveza"}).json()["id"]
+    i2 = client.post(f"/api/events/{eid}/items", json={"title": "Vino"}).json()["id"]
+
+    # Partial split without per-item prices -> 400
+    rejected = client.post(
+        f"/api/events/{eid}/items/bulk-purchase",
+        json={
+            "item_ids": [i1, i2],
+            "paid_by_id": luis_id,
+            "amount_cents": 2000,
+            "group_label": "Mercadona",
+            "split_between_ids": [luis_id, clara_id],
+        },
+    )
+    assert rejected.status_code == 400
+
+    # Partial split with per-item prices -> 200 and preserves exact amounts
+    ok = client.post(
+        f"/api/events/{eid}/items/bulk-purchase",
+        json={
+            "item_ids": [i1, i2],
+            "paid_by_id": luis_id,
+            "amount_cents": 2000,
+            "group_label": "Mercadona",
+            "split_between_ids": [luis_id, clara_id],
+            "item_amounts_cents": {str(i1): 800, str(i2): 1200},
+        },
+    )
+    assert ok.status_code == 200
+    by_id = {it["id"]: it for it in ok.json()}
+    assert by_id[i1]["amount_cents"] == 800
+    assert by_id[i2]["amount_cents"] == 1200
+    assert by_id[i1]["purchase_group_id"] == by_id[i2]["purchase_group_id"]
+    assert by_id[i1]["split_between_ids"] == [luis_id, clara_id]
+
+

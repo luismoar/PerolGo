@@ -2075,6 +2075,42 @@ body:has(.modal-backdrop) {
   flex-shrink: 0;
 }
 
+/* Required per-item prices when a ticket is split among only some participants */
+.per-item-note {
+  margin: 2px 0 8px;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+  line-height: 1.35;
+}
+
+.per-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.per-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.per-item-title {
+  font-size: 0.9rem;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.per-item-input {
+  width: 108px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
 
 
 

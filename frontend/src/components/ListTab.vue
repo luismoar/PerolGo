@@ -41,6 +41,7 @@ const emit = defineEmits<{
       amount_cents: number
       group_label?: string
       split_between_ids?: number[] | null
+      item_amounts_cents?: Record<number, number> | null
     },
   ]
 }>()
@@ -72,6 +73,8 @@ const showBulkModal = ref(false)
 const bulkAmount = ref('')
 const bulkPaidById = ref('')
 const bulkError = ref('')
+const bulkItemAmounts = ref<Record<number, string>>({})
+const bulkItemError = ref('')
 const bulkLabel = ref('')
 const bulkSplitMode = ref<'all' | 'custom'>('all')
 const bulkSplitIds = ref<number[]>([])
@@ -182,6 +185,17 @@ function toggleSelectItem(id: number) {
   selectedIds.value = toggleId(selectedIds.value, id)
 }
 
+const bulkCustomTotalCents = computed(() =>
+  selectedItems.value.reduce((sum, item) => sum + parseEuroToCents(bulkItemAmounts.value[item.id] ?? ''), 0),
+)
+
+const isBulkPartialSplit = computed(
+  () =>
+    bulkSplitMode.value === 'custom' &&
+    bulkSplitIds.value.length > 0 &&
+    bulkSplitIds.value.length < props.event.participants.length,
+)
+
 function openBulkModal() {
   if (selectedIds.value.length === 0) return
   if (selectedIds.value.length === 1) {
@@ -195,10 +209,26 @@ function openBulkModal() {
   const firstWithPayer = selectedItems.value.find((i) => i.paid_by_id)
   bulkPaidById.value = firstWithPayer?.paid_by_id ? String(firstWithPayer.paid_by_id) : ''
   bulkError.value = ''
+  bulkItemError.value = ''
   bulkAmount.value = ''
   bulkLabel.value = ''
-  bulkSplitMode.value = 'all'
-  bulkSplitIds.value = []
+
+  const initialAmounts: Record<number, string> = {}
+  for (const item of selectedItems.value) {
+    initialAmounts[item.id] = centsToInputValue(item.amount_cents)
+  }
+  bulkItemAmounts.value = initialAmounts
+
+  const firstPartial = selectedItems.value.find(
+    (i) => i.split_between_ids && i.split_between_ids.length > 0 && i.split_between_ids.length < props.event.participants.length,
+  )
+  if (firstPartial?.split_between_ids) {
+    bulkSplitMode.value = 'custom'
+    bulkSplitIds.value = [...firstPartial.split_between_ids]
+  } else {
+    bulkSplitMode.value = 'all'
+    bulkSplitIds.value = []
+  }
   showBulkModal.value = true
 }
 
@@ -209,13 +239,38 @@ function submitBulkPurchase() {
     return
   }
   bulkError.value = ''
-  emit('bulkPurchase', {
-    item_ids: [...selectedIds.value],
-    paid_by_id: Number(bulkPaidById.value),
-    amount_cents: parseEuroToCents(bulkAmount.value),
-    group_label: bulkLabel.value.trim(),
-    split_between_ids: resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value),
-  })
+
+  const splitPayload = resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value)
+  if (splitPayload !== null && selectedItems.value.length > 1) {
+    const perItem: Record<number, number> = {}
+    let total = 0
+    for (const item of selectedItems.value) {
+      const cents = parseEuroToCents(bulkItemAmounts.value[item.id] ?? '')
+      if (cents <= 0) {
+        bulkItemError.value = 'Introduce el precio de cada artículo por separado.'
+        return
+      }
+      perItem[item.id] = cents
+      total += cents
+    }
+    bulkItemError.value = ''
+    emit('bulkPurchase', {
+      item_ids: [...selectedIds.value],
+      paid_by_id: Number(bulkPaidById.value),
+      amount_cents: total,
+      group_label: bulkLabel.value.trim(),
+      split_between_ids: splitPayload,
+      item_amounts_cents: perItem,
+    })
+  } else {
+    emit('bulkPurchase', {
+      item_ids: [...selectedIds.value],
+      paid_by_id: Number(bulkPaidById.value),
+      amount_cents: parseEuroToCents(bulkAmount.value),
+      group_label: bulkLabel.value.trim(),
+      split_between_ids: splitPayload,
+    })
+  }
   showBulkModal.value = false
   clearSelection()
 }
@@ -559,7 +614,7 @@ function confirmDeleteItem() {
         </div>
 
         <div class="form-grid-2">
-          <div class="field">
+          <div v-if="!isBulkPartialSplit && bulkSplitMode !== 'custom'" class="field">
             <label for="bulk-amount">Total del ticket (€)</label>
             <input
               id="bulk-amount"
@@ -571,7 +626,7 @@ function confirmDeleteItem() {
               required
             />
           </div>
-          <div class="field">
+          <div class="field" :style="bulkSplitMode === 'custom' ? 'grid-column: 1 / -1' : ''">
             <label for="bulk-paid-by">Pagado por *</label>
             <select
               id="bulk-paid-by"
@@ -597,7 +652,7 @@ function confirmDeleteItem() {
               type="button"
               class="split-toggle-btn"
               :class="{ active: bulkSplitMode === 'all' }"
-              @click="switchBulkSplitMode('all')"
+              @click="switchBulkSplitMode('all'); bulkItemError = ''"
             >
               Todos
             </button>
@@ -624,7 +679,36 @@ function confirmDeleteItem() {
           </div>
         </div>
 
-        <div v-if="parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
+        <!-- Required per-item prices when split among only some participants -->
+        <div v-if="bulkSplitMode === 'custom' && selectedItems.length > 1" class="field">
+          <label>Precio de cada artículo (€) *</label>
+          <p class="per-item-note">
+            Al repartir solo entre algunos participantes, indica el precio de cada artículo por separado.
+          </p>
+          <div class="per-item-list">
+            <div v-for="item in selectedItems" :key="item.id" class="per-item-row">
+              <span class="per-item-title">{{ item.title }}</span>
+              <input
+                v-model="bulkItemAmounts[item.id]"
+                class="input per-item-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="0,00"
+                @input="bulkItemError = ''"
+              />
+            </div>
+          </div>
+          <p v-if="bulkItemError" class="field-error" role="alert">{{ bulkItemError }}</p>
+        </div>
+
+        <div
+          v-if="bulkSplitMode === 'custom' && bulkCustomTotalCents > 0"
+          class="bulk-preview"
+        >
+          Total del ticket: <strong>{{ formatCurrency(bulkCustomTotalCents, event.currency) }}</strong><template v-if="bulkPayerName">
+            · Pagó <strong>{{ bulkPayerName }}</strong></template>.
+        </div>
+        <div v-else-if="bulkSplitMode !== 'custom' && parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
           {{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }} entre
           {{ selectedItems.length }} artículos
           ({{ formatCurrency(bulkPreviewPerItem, event.currency) }}/u)<template v-if="bulkPayerName">
