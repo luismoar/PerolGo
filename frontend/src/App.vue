@@ -446,7 +446,7 @@ onUnmounted(() => {
     <header class="topbar">
       <div class="topbar-inner">
         <button type="button" class="brand" @click="goHome">
-          <span class="brand-mark" aria-hidden="true">P</span>
+          <img src="/icon.svg" alt="" class="brand-mark" />
           <span>Perol<span class="brand-dot">Go</span></span>
         </button>
 

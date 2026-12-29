@@ -28,7 +28,7 @@ const isIos = computed(() => {
   <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
     <div class="modal-panel onboarding-panel" role="dialog" aria-modal="true" aria-label="Primeros pasos en PerolGo">
       <div class="onboarding-head">
-        <span class="brand-mark" aria-hidden="true">P</span>
+        <img src="/icon.svg" alt="" class="brand-mark" />
         <div>
           <h3>¡Bienvenido a PerolGo!</h3>
           <p class="onboarding-sub">Listas compartidas y cuentas claras. Sin registros.</p>
