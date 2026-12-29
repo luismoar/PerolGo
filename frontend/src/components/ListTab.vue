@@ -62,8 +62,7 @@ const formPurchased = ref(false)
 const formSplitMode = ref<'all' | 'custom'>('all')
 const formSplitIds = ref<number[]>([])
 
-// Multi-select / collective purchase mode
-const selectMode = ref(false)
+// Direct checkbox selection (2+ items -> collective ticket)
 const selectedIds = ref<number[]>([])
 const showBulkModal = ref(false)
 const bulkAmount = ref('')
@@ -161,12 +160,13 @@ function resolveSplitPayload(mode: 'all' | 'custom', ids: number[]): number[] | 
   return [...ids]
 }
 
+const hasSelection = computed(() => selectedIds.value.length > 0)
+
 function isSelected(id: number): boolean {
   return selectedIds.value.includes(id)
 }
 
-function toggleSelectMode() {
-  selectMode.value = !selectMode.value
+function clearSelection() {
   selectedIds.value = []
 }
 
@@ -179,8 +179,7 @@ function openBulkModal() {
   if (selectedIds.value.length === 1) {
     const single = props.event.items.find((i) => i.id === selectedIds.value[0])
     if (single) {
-      selectMode.value = false
-      selectedIds.value = []
+      clearSelection()
       openModal(single, 'purchase')
     }
     return
@@ -209,8 +208,7 @@ function submitBulkPurchase() {
     split_between_ids: resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value),
   })
   showBulkModal.value = false
-  selectMode.value = false
-  selectedIds.value = []
+  clearSelection()
 }
 
 function handleQuickAdd() {
@@ -228,27 +226,23 @@ function handleQuickAdd() {
 }
 
 function handleTogglePurchased(item: ListItem) {
-  if (selectMode.value) {
+  if (!item.purchased) {
+    toggleSelectItem(item.id)
+    return
+  }
+  if (!hasSelection.value) {
+    emit('updateItem', item.id, { purchased: false })
+  }
+}
+
+function handleRowClick(item: ListItem) {
+  if (hasSelection.value) {
     if (!item.purchased) {
       toggleSelectItem(item.id)
     }
     return
   }
-  if (item.purchased) {
-    emit('updateItem', item.id, { purchased: false })
-  } else {
-    openModal(item, 'purchase')
-  }
-}
-
-function handleRowClick(item: ListItem) {
-  if (selectMode.value) {
-    if (!item.purchased) {
-      toggleSelectItem(item.id)
-    }
-  } else {
-    openModal(item, 'edit')
-  }
+  openModal(item, 'edit')
 }
 
 function openModal(item: ListItem, mode: 'purchase' | 'edit') {
@@ -303,7 +297,7 @@ function deleteFromModal() {
 </script>
 
 <template>
-  <div :class="{ 'has-bulk-bar': selectMode }">
+  <div :class="{ 'has-bulk-bar': hasSelection }">
     <!-- Add New Item Card -->
     <form class="card quick-add" @submit.prevent="handleQuickAdd">
       <div class="quick-add-grid">
@@ -369,17 +363,6 @@ function deleteFromModal() {
           Comprados ({{ purchasedCount }})
         </button>
       </div>
-
-      <button
-        v-if="pendingCount > 0 || selectMode"
-        type="button"
-        class="btn btn-sm"
-        :class="selectMode ? 'btn-accent' : 'btn-secondary'"
-        :aria-pressed="selectMode"
-        @click="toggleSelectMode"
-      >
-        Seleccionar varios
-      </button>
     </div>
 
     <!-- Items -->
@@ -394,9 +377,9 @@ function deleteFromModal() {
         class="card item-row"
         :class="{
           purchased: item.purchased,
-          'selectable-row': !selectMode || !item.purchased,
-          'select-disabled': selectMode && item.purchased,
-          selected: selectMode && !item.purchased && isSelected(item.id),
+          'selectable-row': !hasSelection || !item.purchased,
+          'select-disabled': hasSelection && item.purchased,
+          selected: !item.purchased && isSelected(item.id),
         }"
         @click="handleRowClick(item)"
       >
@@ -404,23 +387,23 @@ function deleteFromModal() {
           type="button"
           class="check-btn"
           :class="{
-            checked: selectMode && !item.purchased ? isSelected(item.id) : item.purchased,
-            'select-check': selectMode && !item.purchased,
+            checked: !item.purchased ? isSelected(item.id) : item.purchased,
+            'select-check': !item.purchased && isSelected(item.id),
           }"
-          :disabled="selectMode && item.purchased"
+          :disabled="hasSelection && item.purchased"
           :aria-label="
-            selectMode
-              ? item.purchased
+            item.purchased
+              ? hasSelection
                 ? `${item.title} ya está comprado`
+                : `Marcar ${item.title} como pendiente`
+              : isSelected(item.id)
+                ? `Deseleccionar ${item.title}`
                 : `Seleccionar ${item.title}`
-              : item.purchased
-                ? `Marcar ${item.title} como pendiente`
-                : `Marcar ${item.title} como comprado`
           "
           @click.stop="handleTogglePurchased(item)"
         >
           <svg
-            v-if="selectMode && !item.purchased ? isSelected(item.id) : item.purchased"
+            v-if="!item.purchased ? isSelected(item.id) : item.purchased"
             width="14"
             height="14"
             viewBox="0 0 20 20"
@@ -463,7 +446,7 @@ function deleteFromModal() {
           {{ formatCurrency(item.amount_cents, event.currency) }}
         </span>
         <button
-          v-else-if="!selectMode"
+          v-else-if="!hasSelection"
           type="button"
           class="btn btn-secondary btn-sm"
           @click.stop="openModal(item, 'purchase')"
@@ -473,20 +456,19 @@ function deleteFromModal() {
       </div>
     </div>
 
-    <!-- Floating Bulk Action Bar -->
-    <div v-if="selectMode" class="bulk-bar" role="region" aria-label="Compra conjunta">
+    <!-- Floating Action Bar (appears automatically when 1+ pending checkboxes are selected) -->
+    <div v-if="hasSelection" class="bulk-bar" role="region" aria-label="Acciones de compra">
       <div class="bulk-bar-info">
         <strong>{{ selectedIds.length }}</strong>
         {{ selectedIds.length === 1 ? 'seleccionado' : 'seleccionados' }}
       </div>
       <div class="bulk-bar-actions">
-        <button type="button" class="btn btn-ghost btn-sm" @click="toggleSelectMode">
+        <button type="button" class="btn btn-ghost btn-sm" @click="clearSelection">
           Cancelar
         </button>
         <button
           type="button"
           class="btn btn-accent btn-sm"
-          :disabled="selectedIds.length === 0"
           @click="openBulkModal"
         >
           {{ selectedIds.length === 1 ? 'Comprar' : 'Precio conjunto' }}
