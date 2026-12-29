@@ -511,200 +511,207 @@ onUnmounted(() => {
         {{ errorMessage }}
       </div>
 
-      <!-- Home View -->
-      <template v-if="!activeEvent">
-        <div v-if="loading" class="card empty-state">
-          <p>Cargando...</p>
-        </div>
-
-        <div v-else-if="events.length === 0" class="card empty-state">
-          <h2>Tus eventos aparecerán aquí</h2>
-          <p>Crea un evento o introduce el código que te han pasado.</p>
-          <div class="empty-actions">
-            <button type="button" class="btn btn-primary" @click="showCreateModal = true">
-              + Nuevo evento
-            </button>
-            <button type="button" class="btn btn-secondary" @click="showCodeModal = true">
-              Entrar con código
-            </button>
-          </div>
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            style="margin-top: 12px"
-            @click="showOnboarding = true"
-          >
-            Cómo funciona
-          </button>
-        </div>
-
-        <template v-else>
-          <div class="page-head">
-            <h1>Tus eventos</h1>
+      <Transition name="view-fade" mode="out-in">
+        <!-- Home View -->
+        <div v-if="!activeEvent" key="home">
+          <div v-if="loading" class="card empty-state">
+            <p>Cargando...</p>
           </div>
 
-          <section class="event-grid">
-            <div
-              v-for="ev in events"
-              :key="ev.id"
-              class="card event-card"
-              role="button"
-              tabindex="0"
-              @click="openEvent(ev.id, 'list')"
-              @keydown.enter="openEvent(ev.id, 'list')"
+          <div v-else-if="events.length === 0" class="card empty-state">
+            <h2>Tus eventos aparecerán aquí</h2>
+            <p>Crea un evento o introduce el código que te han pasado.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-primary" @click="showCreateModal = true">
+                + Nuevo evento
+              </button>
+              <button type="button" class="btn btn-secondary" @click="showCodeModal = true">
+                Entrar con código
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              style="margin-top: 12px"
+              @click="showOnboarding = true"
             >
-              <div class="event-card-top">
-                <h2 class="event-card-title">{{ ev.name }}</h2>
-                <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
-              </div>
+              Cómo funciona
+            </button>
+          </div>
 
-              <div class="progress-track">
-                <div class="progress-fill" :style="{ width: `${progressPercent(ev)}%` }" />
-              </div>
+          <template v-else>
+            <div class="page-head">
+              <h1>Tus eventos</h1>
+            </div>
 
-              <div class="event-card-meta">
-                <span>{{ ev.participant_count }} personas · {{ ev.purchased_count }}/{{ ev.item_count }} comprados</span>
-                <div style="display: inline-flex; align-items: center; gap: 2px">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-icon"
-                    title="Compartir enlace"
-                    :aria-label="`Compartir ${ev.name}`"
-                    @click.stop="handleShareEvent({ name: ev.name, url: buildEventShareUrl(ev.share_code) })"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="18" cy="5" r="3" />
-                      <circle cx="6" cy="12" r="3" />
-                      <circle cx="18" cy="19" r="3" />
-                      <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                      <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-icon"
-                    title="Quitar de mi lista"
-                    :aria-label="`Quitar ${ev.name} de mi lista`"
-                    @click.stop="pendingForget = { code: ev.share_code, name: ev.name }"
-                  >
-                    ×
-                  </button>
+            <section class="event-grid">
+              <div
+                v-for="ev in events"
+                :key="ev.id"
+                class="card event-card"
+                role="button"
+                tabindex="0"
+                @click="openEvent(ev.id, 'list')"
+                @keydown.enter="openEvent(ev.id, 'list')"
+              >
+                <div class="event-card-top">
+                  <h2 class="event-card-title">{{ ev.name }}</h2>
+                  <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
+                </div>
+
+                <div class="progress-track">
+                  <div class="progress-fill" :style="{ width: `${progressPercent(ev)}%` }" />
+                </div>
+
+                <div class="event-card-meta">
+                  <span>{{ ev.participant_count }} personas · {{ ev.purchased_count }}/{{ ev.item_count }} comprados</span>
+                  <div style="display: inline-flex; align-items: center; gap: 2px">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-icon"
+                      title="Compartir enlace"
+                      :aria-label="`Compartir ${ev.name}`"
+                      @click.stop="handleShareEvent({ name: ev.name, url: buildEventShareUrl(ev.share_code) })"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="18" cy="5" r="3" />
+                        <circle cx="6" cy="12" r="3" />
+                        <circle cx="18" cy="19" r="3" />
+                        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                        <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-icon"
+                      title="Quitar de mi lista"
+                      :aria-label="`Quitar ${ev.name} de mi lista`"
+                      @click.stop="pendingForget = { code: ev.share_code, name: ev.name }"
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
-        </template>
-      </template>
-
-      <!-- Event Detail View -->
-      <template v-else>
-        <div class="detail-top-row">
-          <button type="button" class="back-link" @click="goHome">
-            ← Tus eventos
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost btn-icon refresh-btn"
-            :class="{ spinning: refreshing }"
-            title="Actualizar datos"
-            aria-label="Actualizar datos"
-            @click="refreshActiveEvent(true)"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-              <polyline points="21 3 21 8 16 8" />
-            </svg>
-          </button>
+            </section>
+          </template>
         </div>
 
-        <div class="detail-header">
-          <div>
-            <h1 class="detail-title">{{ activeEvent.name }}</h1>
-            <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
-          </div>
-          <label v-if="activeEvent.participants.length > 0" class="identity-pill">
-            <span class="identity-label">Soy</span>
-            <select
-              class="identity-select"
-              :value="myParticipantId ? String(myParticipantId) : ''"
-              aria-label="¿Quién eres en este evento?"
-              @change="
-                handleSetMyParticipant(
-                  ($event.target as HTMLSelectElement).value
-                    ? Number(($event.target as HTMLSelectElement).value)
-                    : null,
-                )
-              "
+        <!-- Event Detail View -->
+        <div v-else :key="`event-${activeEvent.id}`">
+          <div class="detail-top-row">
+            <button type="button" class="back-link" @click="goHome">
+              ← Tus eventos
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon refresh-btn"
+              :class="{ spinning: refreshing }"
+              title="Actualizar datos"
+              aria-label="Actualizar datos"
+              @click="refreshActiveEvent(true)"
             >
-              <option value="">Elegir...</option>
-              <option v-for="p in activeEvent.participants" :key="p.id" :value="String(p.id)">
-                {{ p.name }}
-              </option>
-            </select>
-          </label>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+                <polyline points="21 3 21 8 16 8" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="detail-header">
+            <div>
+              <h1 class="detail-title">{{ activeEvent.name }}</h1>
+              <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
+            </div>
+            <label v-if="activeEvent.participants.length > 0" class="identity-pill">
+              <span class="identity-label">Soy</span>
+              <select
+                class="identity-select"
+                :value="myParticipantId ? String(myParticipantId) : ''"
+                aria-label="¿Quién eres en este evento?"
+                @change="
+                  handleSetMyParticipant(
+                    ($event.target as HTMLSelectElement).value
+                      ? Number(($event.target as HTMLSelectElement).value)
+                      : null,
+                  )
+                "
+              >
+                <option value="">Elegir...</option>
+                <option v-for="p in activeEvent.participants" :key="p.id" :value="String(p.id)">
+                  {{ p.name }}
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <nav class="tabs" aria-label="Secciones del evento">
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeTab === 'list' }"
+              @click="activeTab = 'list'"
+            >
+              Lista
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeTab === 'settlement' }"
+              @click="activeTab = 'settlement'"
+            >
+              Cuadre
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeTab === 'group' }"
+              @click="activeTab = 'group'"
+            >
+              Grupo
+            </button>
+          </nav>
+
+          <Transition name="tab-fade" mode="out-in">
+            <ListTab
+              v-if="activeTab === 'list'"
+              key="list"
+              :event="activeEvent"
+              :my-participant-id="myParticipantId"
+              @set-my-participant="handleSetMyParticipant"
+              @add-item="handleAddItem"
+              @update-item="handleUpdateItem"
+              @delete-item="handleDeleteItem"
+              @bulk-purchase="handleBulkPurchase"
+            />
+            <SettlementTab
+              v-else-if="activeTab === 'settlement'"
+              key="settlement"
+              :event="activeEvent"
+              :settlement="settlement"
+              :my-participant-id="myParticipantId"
+              @share-text="handleShareText"
+              @settle="handleSettleTransfer"
+              @undo-payment="handleUndoPayment"
+              @add-direct-expense="handleAddDirectExpense"
+              @update-item="handleUpdateItem"
+              @bulk-purchase="handleBulkPurchase"
+              @delete-items="handleDeleteItems"
+            />
+            <GroupTab
+              v-else
+              key="group"
+              :event="activeEvent"
+              @add-participant="handleAddParticipant"
+              @remove-participant="handleRemoveParticipant"
+              @update-event="handleUpdateEvent"
+              @delete-event="handleDeleteEvent"
+              @copy-text="copyText"
+              @share-event="handleShareEvent"
+            />
+          </Transition>
         </div>
-
-        <nav class="tabs" aria-label="Secciones del evento">
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: activeTab === 'list' }"
-            @click="activeTab = 'list'"
-          >
-            Lista
-          </button>
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: activeTab === 'settlement' }"
-            @click="activeTab = 'settlement'"
-          >
-            Cuadre
-          </button>
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: activeTab === 'group' }"
-            @click="activeTab = 'group'"
-          >
-            Grupo
-          </button>
-        </nav>
-
-        <ListTab
-          v-if="activeTab === 'list'"
-          :event="activeEvent"
-          :my-participant-id="myParticipantId"
-          @set-my-participant="handleSetMyParticipant"
-          @add-item="handleAddItem"
-          @update-item="handleUpdateItem"
-          @delete-item="handleDeleteItem"
-          @bulk-purchase="handleBulkPurchase"
-        />
-        <SettlementTab
-          v-else-if="activeTab === 'settlement'"
-          :event="activeEvent"
-          :settlement="settlement"
-          :my-participant-id="myParticipantId"
-          @share-text="handleShareText"
-          @settle="handleSettleTransfer"
-          @undo-payment="handleUndoPayment"
-          @add-direct-expense="handleAddDirectExpense"
-          @update-item="handleUpdateItem"
-          @bulk-purchase="handleBulkPurchase"
-          @delete-items="handleDeleteItems"
-        />
-        <GroupTab
-          v-else
-          :event="activeEvent"
-          @add-participant="handleAddParticipant"
-          @remove-participant="handleRemoveParticipant"
-          @update-event="handleUpdateEvent"
-          @delete-event="handleDeleteEvent"
-          @copy-text="copyText"
-          @share-event="handleShareEvent"
-        />
-      </template>
+      </Transition>
     </main>
 
     <!-- Create Event Modal -->
