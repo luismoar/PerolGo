@@ -367,12 +367,14 @@ function deleteFromModal() {
       </div>
 
       <button
-        v-if="event.items.length > 0 && !selectMode"
+        v-if="event.items.length > 0"
         type="button"
-        class="btn btn-secondary btn-sm"
+        class="btn btn-sm"
+        :class="selectMode ? 'btn-accent' : 'btn-secondary'"
+        :aria-pressed="selectMode"
         @click="toggleSelectMode"
       >
-        Varios
+        Seleccionar varios
       </button>
     </div>
 
