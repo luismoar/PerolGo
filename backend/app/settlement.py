@@ -130,6 +130,7 @@ def _settle_exact(entries: list[tuple[ParticipantInfo, int]]) -> list[TransferRe
 def compute_settlement(
     participants: list[ParticipantInfo],
     expenses: list[tuple[int | None, int] | tuple[int | None, int, list[int] | None]],
+    payments: list[tuple[int, int, int]] | None = None,
 ) -> SettlementResult:
     ordered = sorted(participants, key=lambda p: p.id)
     participant_ids = {p.id for p in ordered}
@@ -137,6 +138,7 @@ def compute_settlement(
 
     paid_by_id: dict[int, int] = {p.id: 0 for p in ordered}
     share_by_id: dict[int, int] = {p.id: 0 for p in ordered}
+    settled_delta_by_id: dict[int, int] = {p.id: 0 for p in ordered}
     unassigned_expense_cents = 0
     total_cents = 0
 
@@ -168,6 +170,11 @@ def compute_settlement(
         else:
             unassigned_expense_cents += amount_cents
 
+    for from_id, to_id, amount_cents in payments or []:
+        if amount_cents > 0 and from_id in participant_ids and to_id in participant_ids and from_id != to_id:
+            settled_delta_by_id[from_id] += amount_cents
+            settled_delta_by_id[to_id] -= amount_cents
+
     count = len(ordered)
     if count == 0:
         return SettlementResult(
@@ -188,7 +195,7 @@ def compute_settlement(
     for info in ordered:
         share_cents = share_by_id[info.id]
         paid = paid_by_id[info.id]
-        net = paid - share_cents
+        net = paid - share_cents + settled_delta_by_id[info.id]
         balances.append(
             BalanceResult(
                 participant_id=info.id,

@@ -173,6 +173,24 @@ class TransferInstruction(BaseModel):
     amount_cents: int
 
 
+class SettlementPaymentCreate(BaseModel):
+    from_id: int
+    to_id: int
+    amount_cents: int = Field(ge=1)
+
+
+class SettlementPaymentRead(BaseModel):
+    id: int
+    from_id: int
+    from_name: str
+    from_color: str
+    to_id: int
+    to_name: str
+    to_color: str
+    amount_cents: int
+    created_at: datetime
+
+
 class SettlementResponse(BaseModel):
     event_id: int
     currency: str
@@ -183,3 +201,4 @@ class SettlementResponse(BaseModel):
     algorithm: str
     balances: list[ParticipantBalance]
     transfers: list[TransferInstruction]
+    payments: list[SettlementPaymentRead] = Field(default_factory=list)

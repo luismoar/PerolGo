@@ -25,6 +25,8 @@ from .schemas import (
     ParticipantBalance,
     ParticipantCreate,
     ParticipantRead,
+    SettlementPaymentCreate,
+    SettlementPaymentRead,
     SettlementResponse,
     TransferInstruction,
 )
@@ -480,6 +482,12 @@ def remove_participant(event_id: int, participant_id: int) -> Response:
             if isinstance(split_ids, list) and participant_id in split_ids:
                 remaining = [pid for pid in split_ids if pid != participant_id]
                 item["split_between_ids"] = remaining or None
+        if "payments" in ev:
+            ev["payments"] = [
+                pmt
+                for pmt in ev["payments"]
+                if pmt["from_id"] != participant_id and pmt["to_id"] != participant_id
+            ]
         _save_event_doc(ev)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -611,6 +619,13 @@ def get_settlement(event_id: int) -> SettlementResponse:
         ev = _get_event_doc(event_id)
         participants = sorted(ev["participants"], key=lambda p: p["id"])
         items = [i for i in ev["items"] if i["purchased"]]
+        payments = sorted(
+            ev.get("payments", []),
+            key=lambda p: (p["created_at"], p["id"]),
+            reverse=True,
+        )
+
+    p_map = {p["id"]: p for p in participants}
 
     result = compute_settlement(
         participants=[ParticipantInfo(id=p["id"], name=p["name"], color=p["color"]) for p in participants],
@@ -618,6 +633,7 @@ def get_settlement(event_id: int) -> SettlementResponse:
             (item["paid_by_id"], item["amount_cents"], item.get("split_between_ids"))
             for item in items
         ],
+        payments=[(pmt["from_id"], pmt["to_id"], pmt["amount_cents"]) for pmt in payments],
     )
     return SettlementResponse(
         event_id=ev["id"],
@@ -650,7 +666,76 @@ def get_settlement(event_id: int) -> SettlementResponse:
             )
             for t in result.transfers
         ],
+        payments=[
+            SettlementPaymentRead(
+                id=pmt["id"],
+                from_id=pmt["from_id"],
+                from_name=p_map[pmt["from_id"]]["name"],
+                from_color=p_map[pmt["from_id"]]["color"],
+                to_id=pmt["to_id"],
+                to_name=p_map[pmt["to_id"]]["name"],
+                to_color=p_map[pmt["to_id"]]["color"],
+                amount_cents=pmt["amount_cents"],
+                created_at=pmt["created_at"],
+            )
+            for pmt in payments
+            if pmt["from_id"] in p_map and pmt["to_id"] in p_map
+        ],
     )
+
+
+@app.post(
+    "/api/events/{event_id}/settlement/payments",
+    response_model=SettlementPaymentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def record_settlement_payment(event_id: int, payload: SettlementPaymentCreate) -> SettlementPaymentRead:
+    with _lock:
+        meta, _ = _get_meta_and_events()
+        ev = _get_event_doc(event_id)
+        _validate_participant(ev, payload.from_id)
+        _validate_participant(ev, payload.to_id)
+        if payload.from_id == payload.to_id:
+            raise HTTPException(status_code=400, detail="El pagador y el receptor deben ser distintos.")
+
+        next_pid = int(meta.get("next_payment_id", 1))
+        meta["next_payment_id"] = next_pid + 1
+        pmt = {
+            "id": next_pid,
+            "from_id": payload.from_id,
+            "to_id": payload.to_id,
+            "amount_cents": payload.amount_cents,
+            "created_at": _utc_iso(),
+        }
+        ev.setdefault("payments", []).append(pmt)
+        _save_event_doc(ev, meta)
+        p_map = {p["id"]: p for p in ev["participants"]}
+        return SettlementPaymentRead(
+            id=pmt["id"],
+            from_id=pmt["from_id"],
+            from_name=p_map[pmt["from_id"]]["name"],
+            from_color=p_map[pmt["from_id"]]["color"],
+            to_id=pmt["to_id"],
+            to_name=p_map[pmt["to_id"]]["name"],
+            to_color=p_map[pmt["to_id"]]["color"],
+            amount_cents=pmt["amount_cents"],
+            created_at=pmt["created_at"],
+        )
+
+
+@app.delete(
+    "/api/events/{event_id}/settlement/payments/{payment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_settlement_payment(event_id: int, payment_id: int) -> Response:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        existing = ev.get("payments", [])
+        if not any(p["id"] == payment_id for p in existing):
+            raise HTTPException(status_code=404, detail="Pago no encontrado.")
+        ev["payments"] = [p for p in existing if p["id"] != payment_id]
+        _save_event_doc(ev)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"

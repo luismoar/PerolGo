@@ -66,6 +66,18 @@ export interface TransferInstruction {
   amount_cents: number
 }
 
+export interface SettlementPayment {
+  id: number
+  from_id: number
+  from_name: string
+  from_color: string
+  to_id: number
+  to_name: string
+  to_color: string
+  amount_cents: number
+  created_at: string
+}
+
 export interface SettlementResponse {
   event_id: number
   currency: string
@@ -76,6 +88,7 @@ export interface SettlementResponse {
   algorithm: 'exact' | 'greedy'
   balances: ParticipantBalance[]
   transfers: TransferInstruction[]
+  payments?: SettlementPayment[]
 }
 
 export const ITEM_CATEGORIES = ['Comida', 'Bebida', 'Menaje', 'Hielo', 'Varios'] as const

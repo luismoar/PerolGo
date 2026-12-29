@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EventDetail, SettlementResponse } from '../types'
+import type { EventDetail, SettlementResponse, TransferInstruction } from '../types'
 import { buildShareSummary, formatCurrency, getInitials } from '../utils/format'
 
 const props = defineProps<{
@@ -9,12 +9,22 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   copyText: [text: string, label: string]
+  settle: [payload: { from_id: number; to_id: number; amount_cents: number }]
+  undoPayment: [paymentId: number]
 }>()
 
 function copySummary() {
   if (!props.settlement) return
   const text = buildShareSummary(props.event.name, props.settlement)
   emit('copyText', text, 'Resumen copiado')
+}
+
+function handleSettle(t: TransferInstruction) {
+  emit('settle', {
+    from_id: t.from_id,
+    to_id: t.to_id,
+    amount_cents: t.amount_cents,
+  })
 }
 </script>
 
@@ -24,25 +34,11 @@ function copySummary() {
   </div>
 
   <div v-else>
-    <!-- 3 crisp KPIs -->
-    <div class="kpi-grid">
-      <div class="card kpi-card">
-        <div class="kpi-label">Total</div>
-        <div class="kpi-value" style="color: var(--primary)">
-          {{ formatCurrency(settlement.total_cents, settlement.currency) }}
-        </div>
-      </div>
-      <div class="card kpi-card">
-        <div class="kpi-label">Por persona</div>
-        <div class="kpi-value">
-          {{ formatCurrency(settlement.average_share_cents, settlement.currency) }}
-        </div>
-      </div>
-      <div class="card kpi-card">
-        <div class="kpi-label">Pagos</div>
-        <div class="kpi-value" style="color: var(--accent)">
-          {{ settlement.transfers.length }}
-        </div>
+    <!-- Single clean Total card (removed misleading 'Por persona' & redundant 'Pagos') -->
+    <div class="card kpi-card" style="margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+      <div class="kpi-label" style="font-size: 0.84rem">Total gastado</div>
+      <div class="kpi-value" style="color: var(--primary); margin-top: 0">
+        {{ formatCurrency(settlement.total_cents, settlement.currency) }}
       </div>
     </div>
 
@@ -55,7 +51,7 @@ function copySummary() {
     </div>
 
     <template v-else>
-      <!-- Transfers first -->
+      <!-- Transfers with Saldar button -->
       <section class="card section-card" style="margin-bottom: 14px">
         <div class="section-header">
           <h2 class="section-title">Quién paga a quién</h2>
@@ -84,8 +80,56 @@ function copySummary() {
               <span class="transfer-arrow" aria-hidden="true">→</span>
               <span>{{ t.to_name }}</span>
             </div>
-            <div class="transfer-amount">
-              {{ formatCurrency(t.amount_cents, settlement.currency) }}
+            <div class="transfer-right">
+              <div class="transfer-amount">
+                {{ formatCurrency(t.amount_cents, settlement.currency) }}
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                :aria-label="`Saldar ${t.from_name} a ${t.to_name}`"
+                @click="handleSettle(t)"
+              >
+                Saldar
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settled Payments History (with Undo) -->
+      <section
+        v-if="settlement.payments && settlement.payments.length > 0"
+        class="card section-card"
+        style="margin-bottom: 14px"
+      >
+        <div class="section-header">
+          <h2 class="section-title">Deudas saldadas</h2>
+        </div>
+
+        <div class="transfer-list">
+          <div
+            v-for="p in settlement.payments"
+            :key="p.id"
+            class="transfer-row settled-row"
+          >
+            <div class="transfer-people">
+              <span>{{ p.from_name }}</span>
+              <span class="transfer-arrow" aria-hidden="true">→</span>
+              <span>{{ p.to_name }}</span>
+              <span class="pill pill-positive">Pagado</span>
+            </div>
+            <div class="transfer-right">
+              <span class="transfer-amount" style="color: var(--text-muted)">
+                {{ formatCurrency(p.amount_cents, settlement.currency) }}
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                @click="emit('undoPayment', p.id)"
+              >
+                Deshacer
+              </button>
             </div>
           </div>
         </div>

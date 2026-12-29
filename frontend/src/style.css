@@ -1490,5 +1490,29 @@ button {
   color: var(--primary);
 }
 
+.transfer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.settled-row {
+  background: #f8fbf9;
+}
+
+@media (max-width: 520px) {
+  .transfer-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .transfer-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+
 
 

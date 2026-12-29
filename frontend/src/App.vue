@@ -292,6 +292,32 @@ async function handleDeleteEvent() {
   }
 }
 
+async function handleSettleTransfer(payload: {
+  from_id: number
+  to_id: number
+  amount_cents: number
+}) {
+  if (!activeEvent.value) return
+  try {
+    await api.recordPayment(activeEvent.value.id, payload)
+    await refreshActiveEvent()
+    notify('Deuda saldada')
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'No se pudo registrar el pago.', true)
+  }
+}
+
+async function handleUndoPayment(paymentId: number) {
+  if (!activeEvent.value) return
+  try {
+    await api.undoPayment(activeEvent.value.id, paymentId)
+    await refreshActiveEvent()
+    notify('Pago deshecho')
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'No se pudo deshacer el pago.', true)
+  }
+}
+
 function progressPercent(ev: EventSummary): number {
   if (ev.item_count === 0) return 0
   return Math.round((ev.purchased_count / ev.item_count) * 100)
@@ -466,6 +492,8 @@ onMounted(async () => {
           :event="activeEvent"
           :settlement="settlement"
           @copy-text="copyText"
+          @settle="handleSettleTransfer"
+          @undo-payment="handleUndoPayment"
         />
         <GroupTab
           v-else

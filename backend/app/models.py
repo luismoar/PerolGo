@@ -41,6 +41,10 @@ class Event(SQLModel, table=True):
         back_populates="event",
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},
     )
+    payments: list["SettlementPayment"] = Relationship(
+        back_populates="event",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
 
 
 class Participant(SQLModel, table=True):
@@ -74,3 +78,16 @@ class ListItem(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
     event: Event | None = Relationship(back_populates="items")
+
+
+class SettlementPayment(SQLModel, table=True):
+    __tablename__ = "settlement_payments"
+
+    id: int | None = Field(default=None, primary_key=True)
+    event_id: int = Field(foreign_key="events.id", index=True)
+    from_id: int = Field(foreign_key="participants.id")
+    to_id: int = Field(foreign_key="participants.id")
+    amount_cents: int = Field(ge=1)
+    created_at: datetime = Field(default_factory=utc_now)
+
+    event: Event | None = Relationship(back_populates="payments")

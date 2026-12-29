@@ -142,4 +142,18 @@ export const api = {
   getSettlement(eventId: number): Promise<SettlementResponse> {
     return request<SettlementResponse>(`/api/events/${eventId}/settlement`)
   },
+  recordPayment(
+    eventId: number,
+    payload: { from_id: number; to_id: number; amount_cents: number },
+  ): Promise<void> {
+    return request<void>(`/api/events/${eventId}/settlement/payments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  undoPayment(eventId: number, paymentId: number): Promise<void> {
+    return request<void>(`/api/events/${eventId}/settlement/payments/${paymentId}`, {
+      method: 'DELETE',
+    })
+  },
 }

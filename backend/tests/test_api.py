@@ -209,3 +209,50 @@ def test_item_partial_participant_split(client: TestClient):
     client.delete(f"/api/events/{eid}/participants/{by_name['Carlos']}")
     detail = client.get(f"/api/events/{eid}").json()
     assert detail["items"][0]["split_between_ids"] == [by_name["Juan"]]
+
+
+def test_settle_and_undo_payment(client: TestClient):
+    create_res = client.post(
+        "/api/events",
+        json={"name": "Cena", "participants": ["Juan", "Pilar"]},
+    )
+    event = create_res.json()
+    eid = event["id"]
+    juan_id, pilar_id = event["participants"][0]["id"], event["participants"][1]["id"]
+
+    # Juan paid 40€ -> Pilar owes Juan 20€
+    client.post(
+        f"/api/events/{eid}/items",
+        json={
+            "title": "Cena",
+            "purchased": True,
+            "paid_by_id": juan_id,
+            "amount_cents": 4000,
+        },
+    )
+
+    before = client.get(f"/api/events/{eid}/settlement").json()
+    assert before["total_cents"] == 4000
+    assert len(before["transfers"]) == 1
+    assert before["transfers"][0]["amount_cents"] == 2000
+
+    # Pilar settles her 20€ debt to Juan
+    pay_res = client.post(
+        f"/api/events/{eid}/settlement/payments",
+        json={"from_id": pilar_id, "to_id": juan_id, "amount_cents": 2000},
+    )
+    assert pay_res.status_code == 201
+    payment_id = pay_res.json()["id"]
+
+    after = client.get(f"/api/events/{eid}/settlement").json()
+    assert after["total_cents"] == 4000
+    assert after["transfers"] == []
+    assert all(b["net_cents"] == 0 for b in after["balances"])
+    assert len(after["payments"]) == 1
+
+    # Undo payment restores the transfer
+    del_res = client.delete(f"/api/events/{eid}/settlement/payments/{payment_id}")
+    assert del_res.status_code == 204
+    reverted = client.get(f"/api/events/{eid}/settlement").json()
+    assert len(reverted["transfers"]) == 1
+    assert reverted["payments"] == []

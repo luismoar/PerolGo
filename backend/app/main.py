@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
 from .database import create_db_and_tables, engine, get_session
-from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant
+from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant, SettlementPayment
 from .schemas import (
     BulkPurchaseCreate,
     EventCreate,
@@ -25,6 +25,8 @@ from .schemas import (
     ParticipantBalance,
     ParticipantCreate,
     ParticipantRead,
+    SettlementPaymentCreate,
+    SettlementPaymentRead,
     SettlementResponse,
     TransferInstruction,
 )
@@ -341,6 +343,13 @@ def remove_participant(
         if changed:
             session.add(item)
 
+    raw_payments = session.exec(
+        select(SettlementPayment).where(SettlementPayment.event_id == event_id)
+    ).all()
+    for pmt in raw_payments:
+        if pmt.from_id == participant_id or pmt.to_id == participant_id:
+            session.delete(pmt)
+
     session.delete(participant)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -500,6 +509,13 @@ def get_settlement(
     items = session.exec(
         select(ListItem).where(ListItem.event_id == event_id, ListItem.purchased == True)  # noqa: E712
     ).all()
+    payments = session.exec(
+        select(SettlementPayment)
+        .where(SettlementPayment.event_id == event_id)
+        .order_by(SettlementPayment.created_at.desc(), SettlementPayment.id.desc())
+    ).all()
+
+    p_map = {p.id: p for p in participants}
 
     result = compute_settlement(
         participants=[ParticipantInfo(id=p.id, name=p.name, color=p.color) for p in participants],
@@ -507,6 +523,7 @@ def get_settlement(
             (item.paid_by_id, item.amount_cents, _parse_split_ids(item.split_between_json))
             for item in items
         ],
+        payments=[(pmt.from_id, pmt.to_id, pmt.amount_cents) for pmt in payments],
     )
 
     return SettlementResponse(
@@ -540,7 +557,81 @@ def get_settlement(
             )
             for t in result.transfers
         ],
+        payments=[
+            SettlementPaymentRead(
+                id=pmt.id,
+                from_id=pmt.from_id,
+                from_name=p_map[pmt.from_id].name,
+                from_color=p_map[pmt.from_id].color,
+                to_id=pmt.to_id,
+                to_name=p_map[pmt.to_id].name,
+                to_color=p_map[pmt.to_id].color,
+                amount_cents=pmt.amount_cents,
+                created_at=pmt.created_at,
+            )
+            for pmt in payments
+            if pmt.from_id in p_map and pmt.to_id in p_map
+        ],
     )
+
+
+@app.post(
+    "/api/events/{event_id}/settlement/payments",
+    response_model=SettlementPaymentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def record_settlement_payment(
+    event_id: int,
+    payload: SettlementPaymentCreate,
+    session: Session = Depends(get_session),
+) -> SettlementPaymentRead:
+    _get_event_or_404(session, event_id)
+    _validate_participant_in_event(session, event_id, payload.from_id)
+    _validate_participant_in_event(session, event_id, payload.to_id)
+    if payload.from_id == payload.to_id:
+        raise HTTPException(status_code=400, detail="El pagador y el receptor deben ser distintos.")
+
+    pmt = SettlementPayment(
+        event_id=event_id,
+        from_id=payload.from_id,
+        to_id=payload.to_id,
+        amount_cents=payload.amount_cents,
+    )
+    session.add(pmt)
+    session.commit()
+    session.refresh(pmt)
+
+    sender = session.get(Participant, pmt.from_id)
+    receiver = session.get(Participant, pmt.to_id)
+    return SettlementPaymentRead(
+        id=pmt.id,
+        from_id=pmt.from_id,
+        from_name=sender.name if sender else "",
+        from_color=sender.color if sender else "#3B6E4C",
+        to_id=pmt.to_id,
+        to_name=receiver.name if receiver else "",
+        to_color=receiver.color if receiver else "#3B6E4C",
+        amount_cents=pmt.amount_cents,
+        created_at=pmt.created_at,
+    )
+
+
+@app.delete(
+    "/api/events/{event_id}/settlement/payments/{payment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_settlement_payment(
+    event_id: int,
+    payment_id: int,
+    session: Session = Depends(get_session),
+) -> Response:
+    _get_event_or_404(session, event_id)
+    pmt = session.get(SettlementPayment, payment_id)
+    if pmt is None or pmt.event_id != event_id:
+        raise HTTPException(status_code=404, detail="Pago no encontrado.")
+    session.delete(pmt)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
