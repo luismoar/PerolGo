@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ITEM_CATEGORIES, type EventDetail, type ListItem } from '../types'
-import { centsToInputValue, formatCurrency, getInitials, parseEuroToCents } from '../utils/format'
+import { centsToInputValue, formatCurrency, parseEuroToCents } from '../utils/format'
 
 const props = defineProps<{
   event: EventDetail
@@ -41,12 +41,9 @@ const emit = defineEmits<{
 }>()
 
 const newTitle = ref('')
-const newCategory = ref<string>('Comida')
-const newQuantity = ref('')
 const newAssignedId = ref<string>('')
 
 const statusFilter = ref<'all' | 'pending' | 'purchased'>('all')
-const search = ref('')
 
 // Single purchase / edit modal
 const modalItem = ref<ListItem | null>(null)
@@ -83,7 +80,7 @@ const groupTotals = computed(() => {
       const existing = totals.get(item.purchase_group_id) ?? {
         total: 0,
         count: 0,
-        label: item.purchase_group_label || 'Compra conjunta',
+        label: item.purchase_group_label || 'Ticket',
       }
       existing.total += item.amount_cents
       existing.count += 1
@@ -96,24 +93,13 @@ const groupTotals = computed(() => {
 const pendingCount = computed(() => props.event.items.filter((i) => !i.purchased).length)
 const purchasedCount = computed(() => props.event.items.filter((i) => i.purchased).length)
 
-const filteredItems = computed(() => {
-  const query = search.value.trim().toLowerCase()
-  return props.event.items.filter((item) => {
+const filteredItems = computed(() =>
+  props.event.items.filter((item) => {
     if (statusFilter.value === 'pending' && item.purchased) return false
     if (statusFilter.value === 'purchased' && !item.purchased) return false
-    if (!query) return true
-    const assigned = item.assigned_to_id ? participantMap.value.get(item.assigned_to_id)?.name ?? '' : ''
-    const payer = item.paid_by_id ? participantMap.value.get(item.paid_by_id)?.name ?? '' : ''
-    const groupLabel = item.purchase_group_label ?? ''
-    return (
-      item.title.toLowerCase().includes(query) ||
-      item.category.toLowerCase().includes(query) ||
-      assigned.toLowerCase().includes(query) ||
-      payer.toLowerCase().includes(query) ||
-      groupLabel.toLowerCase().includes(query)
-    )
-  })
-})
+    return true
+  }),
+)
 
 const selectedItems = computed(() =>
   props.event.items.filter((item) => selectedIds.value.includes(item.id)),
@@ -171,10 +157,6 @@ function openBulkModal() {
   showBulkModal.value = true
 }
 
-function closeBulkModal() {
-  showBulkModal.value = false
-}
-
 function submitBulkPurchase() {
   if (selectedIds.value.length === 0) return
   emit('bulkPurchase', {
@@ -193,12 +175,10 @@ function handleQuickAdd() {
   if (!title) return
   emit('addItem', {
     title,
-    category: newCategory.value,
-    quantity: newQuantity.value.trim(),
+    category: 'Comida',
     assigned_to_id: newAssignedId.value ? Number(newAssignedId.value) : null,
   })
   newTitle.value = ''
-  newQuantity.value = ''
   newAssignedId.value = ''
 }
 
@@ -217,6 +197,8 @@ function handleTogglePurchased(item: ListItem) {
 function handleRowClick(item: ListItem) {
   if (selectMode.value) {
     toggleSelectItem(item.id)
+  } else {
+    openModal(item, 'edit')
   }
 }
 
@@ -240,7 +222,7 @@ function closeModal() {
 
 function submitModal() {
   if (!modalItem.value) return
-  const payload = {
+  emit('updateItem', modalItem.value.id, {
     title: formTitle.value.trim() || modalItem.value.title,
     category: formCategory.value,
     quantity: formQuantity.value.trim(),
@@ -249,53 +231,40 @@ function submitModal() {
     purchased: modalMode.value === 'purchase' ? true : formPurchased.value,
     paid_by_id: formPaidById.value ? Number(formPaidById.value) : null,
     amount_cents: parseEuroToCents(formAmount.value),
-  }
-  emit('updateItem', modalItem.value.id, payload)
+  })
   closeModal()
+}
+
+function deleteFromModal() {
+  if (!modalItem.value) return
+  const id = modalItem.value.id
+  closeModal()
+  emit('deleteItem', id)
 }
 </script>
 
 <template>
   <div :class="{ 'has-bulk-bar': selectMode }">
-    <!-- Quick Add -->
-    <form class="card quick-add" @submit.prevent="handleQuickAdd">
-      <div class="quick-add-grid">
-        <div class="field quick-add-title">
-          <label for="item-title">Añadir a la lista</label>
-          <input
-            id="item-title"
-            v-model="newTitle"
-            class="input"
-            type="text"
-            placeholder="Ej. Carbón, ensalada, bolsas de hielo..."
-            required
-          />
-        </div>
-        <div class="field">
-          <label for="item-category">Categoría</label>
-          <select id="item-category" v-model="newCategory" class="select">
-            <option v-for="cat in ITEM_CATEGORIES" :key="cat" :value="cat">{{ cat }}</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="item-qty">Cantidad</label>
-          <input id="item-qty" v-model="newQuantity" class="input" type="text" placeholder="Ej. 2 packs" />
-        </div>
-        <div class="field">
-          <label for="item-assigned">Se encarga</label>
-          <select id="item-assigned" v-model="newAssignedId" class="select">
-            <option value="">Sin asignar</option>
-            <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
-              {{ p.name }}
-            </option>
-          </select>
-        </div>
-        <button type="submit" class="btn btn-primary quick-add-submit">Añadir</button>
-      </div>
+    <!-- Single-line Quick Add -->
+    <form class="card quick-row" @submit.prevent="handleQuickAdd">
+      <input
+        v-model="newTitle"
+        class="input"
+        type="text"
+        placeholder="¿Qué hace falta?"
+        required
+      />
+      <select v-model="newAssignedId" class="select" aria-label="Persona encargada">
+        <option value="">Sin asignar</option>
+        <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+          {{ p.name }}
+        </option>
+      </select>
+      <button type="submit" class="btn btn-primary">Añadir</button>
     </form>
 
-    <!-- Filters & Multi-select toggle -->
-    <div class="filter-bar">
+    <!-- Compact Filters + Multi-select toggle -->
+    <div class="list-tools">
       <div class="filter-pills">
         <button
           type="button"
@@ -323,33 +292,19 @@ function submitModal() {
         </button>
       </div>
 
-      <div class="filter-controls">
-        <input
-          v-model="search"
-          class="input filter-search"
-          type="search"
-          placeholder="Buscar artículo o persona..."
-        />
-        <button
-          v-if="event.items.length > 0"
-          type="button"
-          class="btn btn-sm"
-          :class="selectMode ? 'btn-accent' : 'btn-secondary'"
-          @click="toggleSelectMode"
-        >
-          {{ selectMode ? 'Cancelar selección' : 'Seleccionar varios' }}
-        </button>
-      </div>
-    </div>
-
-    <div v-if="selectMode" class="select-hint">
-      Marca todos los artículos de un mismo ticket (por ejemplo, todo lo de la <strong>carnicería</strong>) y pulsa <strong>Poner precio conjunto</strong>.
+      <button
+        v-if="event.items.length > 0 && !selectMode"
+        type="button"
+        class="btn btn-secondary btn-sm"
+        @click="toggleSelectMode"
+      >
+        Varios
+      </button>
     </div>
 
     <!-- Items -->
-    <div v-if="filteredItems.length === 0" class="card empty-state">
-      <h3>No hay artículos aquí</h3>
-      <p>Añade algo arriba o cambia el filtro para ver el resto de la lista.</p>
+    <div v-if="filteredItems.length === 0" class="card empty-state" style="padding: 32px 18px">
+      <p>No hay artículos aquí.</p>
     </div>
 
     <div v-else class="item-list">
@@ -359,7 +314,7 @@ function submitModal() {
         class="card item-row"
         :class="{
           purchased: item.purchased && !selectMode,
-          'selectable-row': selectMode,
+          'selectable-row': true,
           selected: selectMode && isSelected(item.id),
         }"
         @click="handleRowClick(item)"
@@ -371,13 +326,6 @@ function submitModal() {
             checked: selectMode ? isSelected(item.id) : item.purchased,
             'select-check': selectMode,
           }"
-          :title="
-            selectMode
-              ? 'Seleccionar para compra conjunta'
-              : item.purchased
-                ? 'Marcar como pendiente'
-                : 'Marcar como comprado'
-          "
           :aria-label="
             selectMode
               ? `Seleccionar ${item.title}`
@@ -405,49 +353,26 @@ function submitModal() {
         </button>
 
         <div class="item-main">
-          <div class="item-title-line">
-            <span class="item-title">{{ item.title }}</span>
-            <span class="pill">{{ item.category }}</span>
-            <span v-if="item.quantity" class="pill pill-accent">{{ item.quantity }}</span>
+          <div class="item-title">{{ item.title }}</div>
+          <div class="item-meta">
+            <span v-if="item.quantity">{{ item.quantity }}</span>
+            <span v-if="item.purchased && item.paid_by_id && participantMap.get(item.paid_by_id)">
+              Pagó {{ participantMap.get(item.paid_by_id)?.name }}
+            </span>
+            <span v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
+              {{ participantMap.get(item.assigned_to_id)?.name }}
+            </span>
             <span
               v-if="item.purchase_group_id && groupTotals.get(item.purchase_group_id)"
               class="pill pill-primary"
             >
-              {{ groupTotals.get(item.purchase_group_id)?.label }} · ticket
+              {{ groupTotals.get(item.purchase_group_id)?.label }} ·
               {{ formatCurrency(groupTotals.get(item.purchase_group_id)?.total ?? 0, event.currency) }}
             </span>
           </div>
-          <div class="item-meta">
-            <template v-if="item.purchased && item.paid_by_id && participantMap.get(item.paid_by_id)">
-              <span style="display: inline-flex; align-items: center; gap: 6px">
-                <span
-                  class="avatar avatar-sm"
-                  :style="{ background: participantMap.get(item.paid_by_id)?.color }"
-                >
-                  {{ getInitials(participantMap.get(item.paid_by_id)?.name ?? '') }}
-                </span>
-                Pagado por <strong>{{ participantMap.get(item.paid_by_id)?.name }}</strong>
-              </span>
-            </template>
-            <template v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
-              <span style="display: inline-flex; align-items: center; gap: 6px">
-                <span
-                  class="avatar avatar-sm"
-                  :style="{ background: participantMap.get(item.assigned_to_id)?.color }"
-                >
-                  {{ getInitials(participantMap.get(item.assigned_to_id)?.name ?? '') }}
-                </span>
-                Encargado a <strong>{{ participantMap.get(item.assigned_to_id)?.name }}</strong>
-              </span>
-            </template>
-            <template v-else>
-              <span>Sin asignar</span>
-            </template>
-            <span v-if="item.notes" style="color: var(--text-soft)">· {{ item.notes }}</span>
-          </div>
         </div>
 
-        <div v-if="!selectMode" class="item-right" style="display: flex; align-items: center; gap: 10px">
+        <template v-if="!selectMode">
           <span v-if="item.purchased" class="item-amount">
             {{ formatCurrency(item.amount_cents, event.currency) }}
           </span>
@@ -455,39 +380,19 @@ function submitModal() {
             v-else
             type="button"
             class="btn btn-secondary btn-sm"
-            @click="openModal(item, 'purchase')"
+            @click.stop="openModal(item, 'purchase')"
           >
-            Comprado
+            Comprar
           </button>
-          <div class="item-actions">
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              title="Editar"
-              :aria-label="`Editar ${item.title}`"
-              @click="openModal(item, 'edit')"
-            >
-              Editar
-            </button>
-            <button
-              type="button"
-              class="btn btn-danger-ghost btn-sm"
-              title="Eliminar"
-              :aria-label="`Eliminar ${item.title}`"
-              @click="emit('deleteItem', item.id)"
-            >
-              Borrar
-            </button>
-          </div>
-        </div>
+        </template>
       </div>
     </div>
 
     <!-- Floating Bulk Action Bar -->
-    <div v-if="selectMode" class="bulk-bar" role="region" aria-label="Acciones de compra conjunta">
+    <div v-if="selectMode" class="bulk-bar" role="region" aria-label="Compra conjunta">
       <div class="bulk-bar-info">
         <strong>{{ selectedIds.length }}</strong>
-        {{ selectedIds.length === 1 ? 'artículo seleccionado' : 'artículos seleccionados' }}
+        {{ selectedIds.length === 1 ? 'seleccionado' : 'seleccionados' }}
       </div>
       <div class="bulk-bar-actions">
         <button type="button" class="btn btn-ghost btn-sm" @click="toggleSelectMode">
@@ -499,24 +404,15 @@ function submitModal() {
           :disabled="selectedIds.length === 0"
           @click="openBulkModal"
         >
-          {{
-            selectedIds.length === 1
-              ? 'Registrar compra'
-              : 'Poner precio conjunto'
-          }}
+          {{ selectedIds.length === 1 ? 'Comprar' : 'Precio conjunto' }}
         </button>
       </div>
     </div>
 
     <!-- Collective Purchase Modal -->
-    <div v-if="showBulkModal" class="modal-backdrop" @click.self="closeBulkModal">
+    <div v-if="showBulkModal" class="modal-backdrop" @click.self="showBulkModal = false">
       <form class="modal-panel" @submit.prevent="submitBulkPurchase">
-        <div>
-          <h3>Registrar compra conjunta</h3>
-          <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem">
-            Introduce el total del ticket para marcar los {{ selectedItems.length }} artículos a la vez.
-          </p>
-        </div>
+        <h3>Compra conjunta ({{ selectedItems.length }})</h3>
 
         <div class="chip-list" style="margin-top: 0">
           <span v-for="item in selectedItems" :key="item.id" class="chip">
@@ -531,7 +427,7 @@ function submitModal() {
             v-model="bulkLabel"
             class="input"
             type="text"
-            placeholder="Ej. Carnicería, Mercadona, Panadería..."
+            placeholder="Ej. Carnicería"
           />
         </div>
 
@@ -560,15 +456,15 @@ function submitModal() {
         </div>
 
         <div v-if="parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
-          Se repartirán <strong>{{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }}</strong>
-          entre {{ selectedItems.length }} artículos
-          ({{ formatCurrency(bulkPreviewPerItem, event.currency) }}/u aprox.)<template v-if="bulkPayerName">
-            a nombre de <strong>{{ bulkPayerName }}</strong></template>.
+          {{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }} entre
+          {{ selectedItems.length }} artículos
+          ({{ formatCurrency(bulkPreviewPerItem, event.currency) }}/u)<template v-if="bulkPayerName">
+            · Pagó <strong>{{ bulkPayerName }}</strong></template>.
         </div>
 
         <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" @click="closeBulkModal">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar compra conjunta</button>
+          <button type="button" class="btn btn-secondary" @click="showBulkModal = false">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
         </div>
       </form>
     </div>
@@ -576,16 +472,7 @@ function submitModal() {
     <!-- Single Purchase / Edit Modal -->
     <div v-if="modalItem" class="modal-backdrop" @click.self="closeModal">
       <form class="modal-panel" @submit.prevent="submitModal">
-        <div>
-          <h3>{{ modalMode === 'purchase' ? 'Registrar compra' : 'Editar artículo' }}</h3>
-          <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem">
-            {{
-              modalMode === 'purchase'
-                ? 'Indica quién lo pagó y el importe real para cuadrar cuentas automáticamente.'
-                : 'Actualiza los detalles, el responsable o el gasto registrado.'
-            }}
-          </p>
-        </div>
+        <h3>{{ modalMode === 'purchase' ? 'Registrar compra' : 'Editar artículo' }}</h3>
 
         <div v-if="modalMode === 'edit'" class="field">
           <label for="edit-title">Artículo</label>
@@ -648,14 +535,22 @@ function submitModal() {
           style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer"
         >
           <input v-model="formPurchased" type="checkbox" />
-          Marcar como comprado
+          Comprado
         </label>
 
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" @click="closeModal">Cancelar</button>
-          <button type="submit" class="btn btn-primary">
-            {{ modalMode === 'purchase' ? 'Guardar compra' : 'Guardar cambios' }}
+        <div class="modal-actions modal-actions-spread">
+          <button
+            v-if="modalMode === 'edit'"
+            type="button"
+            class="btn btn-danger-ghost btn-sm"
+            @click="deleteFromModal"
+          >
+            Eliminar
           </button>
+          <div style="display: flex; gap: 8px; margin-left: auto">
+            <button type="button" class="btn btn-secondary" @click="closeModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
         </div>
       </form>
     </div>

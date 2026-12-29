@@ -27,7 +27,7 @@ const createDesc = ref('')
 const createParticipantInput = ref('')
 const createParticipants = ref<string[]>([])
 
-// Join by Code
+// Join by Code Modal
 const showCodeModal = ref(false)
 const codeInput = ref('')
 
@@ -36,10 +36,7 @@ const toastMessage = ref('')
 const toastIsError = ref(false)
 let toastTimer: number | undefined
 
-const pendingItemsCount = computed(() => {
-  if (!activeEvent.value) return 0
-  return activeEvent.value.items.filter((i) => !i.purchased).length
-})
+const isEmptyHome = computed(() => !activeEvent.value && !loading.value && events.value.length === 0)
 
 function notify(message: string, isError = false) {
   toastMessage.value = message
@@ -68,8 +65,7 @@ async function loadEvents() {
       events.value = []
       return
     }
-    const found = await api.lookupEvents(savedCodes)
-    events.value = found
+    events.value = await api.lookupEvents(savedCodes)
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'No se pudieron cargar tus eventos.'
   } finally {
@@ -151,7 +147,7 @@ async function handleCreateEvent() {
     createDesc.value = ''
     createParticipants.value = []
     createParticipantInput.value = ''
-    notify('Evento creado y guardado en tu navegador')
+    notify('Evento creado')
     await openEvent(created.id, 'list')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo crear el evento.', true)
@@ -253,7 +249,7 @@ async function handleAddParticipant(name: string) {
   try {
     await api.addParticipant(activeEvent.value.id, name)
     await refreshActiveEvent()
-    notify(`${name} añadido al grupo`)
+    notify(`${name} añadido`)
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo añadir el participante.', true)
   }
@@ -264,7 +260,7 @@ async function handleRemoveParticipant(participantId: number) {
   try {
     await api.removeParticipant(activeEvent.value.id, participantId)
     await refreshActiveEvent()
-    notify('Participante eliminado')
+    notify('Participante quitado')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo quitar el participante.', true)
   }
@@ -318,35 +314,17 @@ onMounted(async () => {
     <header class="topbar">
       <div class="topbar-inner">
         <button type="button" class="brand" @click="goHome">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M4 11h16M6 11v5a5 5 0 0 0 5 5h2a5 5 0 0 0 5-5v-5M9 7c0-1.5 1-2.5 1-3.5M14 7c0-1.5 1-2.5 1-3.5"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span class="brand-mark" aria-hidden="true">P</span>
           <span>Perol<span class="brand-dot">Go</span></span>
         </button>
 
-        <div class="topbar-actions">
-          <button
-            v-if="activeEvent"
-            type="button"
-            class="btn btn-ghost btn-sm topbar-back"
-            @click="goHome"
-          >
-            ← Mis eventos
-          </button>
+        <div v-if="!isEmptyHome" class="topbar-actions">
           <button
             type="button"
             class="btn btn-secondary btn-sm"
             @click="showCodeModal = true"
           >
-            <span class="hide-xs">Tengo código</span>
+            <span class="hide-xs">Entrar con código</span>
             <span class="show-xs">Código</span>
           </button>
           <button
@@ -354,7 +332,7 @@ onMounted(async () => {
             class="btn btn-primary btn-sm"
             @click="showCreateModal = true"
           >
-            <span class="hide-xs">+ Nuevo perol</span>
+            <span class="hide-xs">+ Nuevo evento</span>
             <span class="show-xs">+ Nuevo</span>
           </button>
         </div>
@@ -362,125 +340,88 @@ onMounted(async () => {
     </header>
 
     <main class="container">
-      <!-- Error Banner -->
-      <div v-if="errorMessage" class="notice-box" style="margin-bottom: 20px">
+      <div v-if="errorMessage" class="notice-box">
         {{ errorMessage }}
       </div>
 
       <!-- Home View -->
       <template v-if="!activeEvent">
-        <section class="hero">
-          <div>
-            <h1 class="hero-title">Listas compartidas.<br />Cuentas claras.</h1>
-            <p class="hero-subtitle">
-              Organiza la compra entre amigos, marca lo que va comprando cada uno y deja que PerolGo calcule el mínimo número de pagos para cuadrar.
-            </p>
-          </div>
-          <button type="button" class="btn btn-accent" @click="showCreateModal = true">
-            Crear primer evento
-          </button>
-        </section>
-
         <div v-if="loading" class="card empty-state">
-          <p>Cargando tus eventos...</p>
+          <p>Cargando...</p>
         </div>
 
         <div v-else-if="events.length === 0" class="card empty-state">
-          <h3>Tus eventos aparecerán aquí</h3>
-          <p style="margin-bottom: 18px">
-            Solo ves los eventos cuyo código has introducido en este navegador. Crea un perol nuevo o abre uno con el código que te han pasado.
-          </p>
-          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap">
+          <h2>Tus eventos aparecerán aquí</h2>
+          <p>Crea un evento o introduce el código que te han pasado.</p>
+          <div class="empty-actions">
             <button type="button" class="btn btn-primary" @click="showCreateModal = true">
-              + Nuevo perol
+              + Nuevo evento
             </button>
             <button type="button" class="btn btn-secondary" @click="showCodeModal = true">
-              Tengo un código
+              Entrar con código
             </button>
           </div>
         </div>
 
-        <section v-else class="event-grid">
-          <div
-            v-for="ev in events"
-            :key="ev.id"
-            class="card event-card"
-            role="button"
-            tabindex="0"
-            @click="openEvent(ev.id, 'list')"
-            @keydown.enter="openEvent(ev.id, 'list')"
-          >
-            <div class="event-card-top">
-              <div>
-                <h2 class="event-card-title">{{ ev.name }}</h2>
-                <p v-if="ev.description" class="event-card-desc">{{ ev.description }}</p>
-              </div>
-              <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
-            </div>
+        <template v-else>
+          <div class="page-head">
+            <h1>Tus eventos</h1>
+          </div>
 
-            <div>
-              <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px">
-                <span>Progreso de la compra</span>
-                <span>{{ ev.purchased_count }} / {{ ev.item_count }}</span>
+          <section class="event-grid">
+            <div
+              v-for="ev in events"
+              :key="ev.id"
+              class="card event-card"
+              role="button"
+              tabindex="0"
+              @click="openEvent(ev.id, 'list')"
+              @keydown.enter="openEvent(ev.id, 'list')"
+            >
+              <div class="event-card-top">
+                <h2 class="event-card-title">{{ ev.name }}</h2>
+                <span class="event-card-total">{{ formatCurrency(ev.total_cents, ev.currency) }}</span>
               </div>
+
               <div class="progress-track">
                 <div class="progress-fill" :style="{ width: `${progressPercent(ev)}%` }" />
               </div>
-            </div>
 
-            <div class="event-card-meta" style="justify-content: space-between">
-              <div style="display: flex; gap: 8px; flex-wrap: wrap">
-                <span class="pill pill-primary">{{ ev.participant_count }} personas</span>
-                <span class="pill">Código {{ ev.share_code }}</span>
+              <div class="event-card-meta">
+                <span>{{ ev.participant_count }} personas · {{ ev.purchased_count }}/{{ ev.item_count }} comprados</span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon"
+                  title="Quitar de mi lista"
+                  :aria-label="`Quitar ${ev.name} de mi lista`"
+                  @click.stop="forgetEvent(ev.share_code)"
+                >
+                  ×
+                </button>
               </div>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                style="padding: 4px 8px; font-size: 0.78rem"
-                :aria-label="`Quitar ${ev.name} de mi lista`"
-                @click.stop="forgetEvent(ev.share_code)"
-              >
-                Quitar
-              </button>
             </div>
-          </div>
-        </section>
+          </section>
+        </template>
       </template>
 
       <!-- Event Detail View -->
       <template v-else>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm mobile-back-btn"
-          @click="goHome"
-        >
-          ← Mis eventos
+        <button type="button" class="back-link" @click="goHome">
+          ← Tus eventos
         </button>
+
         <div class="detail-header">
           <div>
-            <div class="detail-title-row">
-              <h1 class="detail-title">{{ activeEvent.name }}</h1>
-              <span class="pill">{{ activeEvent.share_code }}</span>
-            </div>
+            <h1 class="detail-title">{{ activeEvent.name }}</h1>
             <p v-if="activeEvent.description" class="detail-desc">{{ activeEvent.description }}</p>
           </div>
-          <div class="detail-actions">
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              @click="copyText(buildEventShareUrl(activeEvent.share_code), 'Enlace copiado para compartir')"
-            >
-              Compartir enlace
-            </button>
-            <button
-              v-if="activeTab !== 'settlement'"
-              type="button"
-              class="btn btn-accent btn-sm"
-              @click="activeTab = 'settlement'"
-            >
-              Ver cuadre
-            </button>
-          </div>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="copyText(buildEventShareUrl(activeEvent.share_code), 'Enlace copiado')"
+          >
+            Compartir
+          </button>
         </div>
 
         <nav class="tabs" aria-label="Secciones del evento">
@@ -491,7 +432,6 @@ onMounted(async () => {
             @click="activeTab = 'list'"
           >
             Lista
-            <span class="tab-badge">{{ pendingItemsCount }}</span>
           </button>
           <button
             type="button"
@@ -500,7 +440,6 @@ onMounted(async () => {
             @click="activeTab = 'settlement'"
           >
             Cuadre
-            <span v-if="settlement" class="tab-badge">{{ settlement.transfers.length }}</span>
           </button>
           <button
             type="button"
@@ -509,7 +448,6 @@ onMounted(async () => {
             @click="activeTab = 'group'"
           >
             Grupo
-            <span class="tab-badge">{{ activeEvent.participants.length }}</span>
           </button>
         </nav>
 
@@ -542,15 +480,10 @@ onMounted(async () => {
     <!-- Create Event Modal -->
     <div v-if="showCreateModal" class="modal-backdrop" @click.self="showCreateModal = false">
       <form class="modal-panel" @submit.prevent="handleCreateEvent">
-        <div>
-          <h3>Crear nuevo perol</h3>
-          <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem">
-            Dale nombre al plan y añade a los amigos que participan.
-          </p>
-        </div>
+        <h3>Nuevo evento</h3>
 
         <div class="field">
-          <label for="new-ev-name">Nombre del evento</label>
+          <label for="new-ev-name">Nombre</label>
           <input
             id="new-ev-name"
             v-model="createName"
@@ -562,18 +495,7 @@ onMounted(async () => {
         </div>
 
         <div class="field">
-          <label for="new-ev-desc">Descripción (opcional)</label>
-          <input
-            id="new-ev-desc"
-            v-model="createDesc"
-            class="input"
-            type="text"
-            placeholder="Ej. Domingo a las 13:00"
-          />
-        </div>
-
-        <div class="field">
-          <label for="new-ev-part">Participantes (puedes separar por comas)</label>
+          <label for="new-ev-part">Participantes (separados por comas)</label>
           <div class="chip-input-row">
             <input
               id="new-ev-part"
@@ -607,20 +529,15 @@ onMounted(async () => {
     <!-- Open by Share Code Modal -->
     <div v-if="showCodeModal" class="modal-backdrop" @click.self="showCodeModal = false">
       <form class="modal-panel" @submit.prevent="handleOpenByCode">
-        <div>
-          <h3>Abrir con código</h3>
-          <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem">
-            Introduce el código que ha compartido alguien del grupo.
-          </p>
-        </div>
+        <h3>Entrar con código</h3>
         <div class="field">
-          <label for="share-code-input">Código del evento</label>
+          <label for="share-code-input">Código</label>
           <input
             id="share-code-input"
             v-model="codeInput"
             class="input"
             type="text"
-            placeholder="Ej. A1B2C3D4"
+            placeholder="Ej. ELPY3H"
             style="text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600"
             required
           />
@@ -629,7 +546,7 @@ onMounted(async () => {
           <button type="button" class="btn btn-secondary" @click="showCodeModal = false">
             Cancelar
           </button>
-          <button type="submit" class="btn btn-primary">Abrir lista</button>
+          <button type="submit" class="btn btn-primary">Entrar</button>
         </div>
       </form>
     </div>

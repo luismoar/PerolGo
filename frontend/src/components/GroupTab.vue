@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import type { EventDetail } from '../types'
 import { getInitials } from '../utils/format'
+import { buildEventShareUrl } from '../utils/storage'
 
 const props = defineProps<{
   event: EventDetail
@@ -44,49 +45,67 @@ function handleSaveEvent() {
 }
 
 function copyShareCode() {
-  emit('copyText', props.event.share_code, 'Código copiado al portapapeles')
+  emit('copyText', props.event.share_code, 'Código copiado')
 }
 
 function copyShareLink() {
-  const url = `${window.location.origin}/?code=${encodeURIComponent(props.event.share_code)}`
-  emit('copyText', url, 'Enlace directo copiado para WhatsApp')
+  emit('copyText', buildEventShareUrl(props.event.share_code), 'Enlace copiado')
 }
 
 function confirmDelete() {
-  if (window.confirm(`¿Eliminar "${props.event.name}" junto con su lista y sus gastos?`)) {
+  if (window.confirm(`¿Eliminar "${props.event.name}"?`)) {
     emit('deleteEvent')
   }
 }
 </script>
 
 <template>
-  <div class="group-grid">
+  <div class="group-stack">
+    <!-- Share code + direct link -->
+    <section class="card section-card">
+      <h2 class="section-title" style="margin-bottom: 10px">Código del evento</h2>
+      <div class="share-box">
+        <button
+          type="button"
+          class="share-code-btn"
+          title="Copiar código"
+          @click="copyShareCode"
+        >
+          {{ event.share_code }}
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" @click="copyShareLink">
+          Compartir enlace
+        </button>
+      </div>
+    </section>
+
     <!-- Participants -->
     <section class="card section-card">
-      <h2 class="section-title">Participantes ({{ event.participants.length }})</h2>
-      <p style="margin: 4px 0 14px; font-size: 0.86rem; color: var(--text-muted)">
-        El reparto se calcula a partes iguales entre todas las personas del grupo.
-      </p>
+      <h2 class="section-title" style="margin-bottom: 12px">
+        Participantes ({{ event.participants.length }})
+      </h2>
 
       <form class="chip-input-row" @submit.prevent="handleAddParticipant">
         <input
           v-model="newName"
           class="input"
           type="text"
-          placeholder="Nombre de la persona..."
+          placeholder="Añadir persona..."
           required
         />
-        <button type="submit" class="btn btn-primary">Añadir</button>
+        <button type="submit" class="btn btn-primary btn-sm">Añadir</button>
       </form>
 
-      <div v-if="event.participants.length === 0" class="empty-state" style="padding: 24px 12px">
+      <div v-if="event.participants.length === 0" class="empty-state" style="padding: 18px 8px">
         <p>Todavía no hay participantes.</p>
       </div>
 
       <div v-else class="participant-list">
-        <div v-for="p in event.participants" :key="p.id" class="participant-row">
-          <div style="display: flex; align-items: center; gap: 10px; font-weight: 600">
-            <span class="avatar" :style="{ background: p.color }">{{ getInitials(p.name) }}</span>
+        <div v-for="p in event.participants" :key="p.id" class="balance-row-compact">
+          <div class="balance-person">
+            <span class="avatar avatar-sm" :style="{ background: p.color }">
+              {{ getInitials(p.name) }}
+            </span>
             <span>{{ p.name }}</span>
           </div>
           <button
@@ -101,45 +120,19 @@ function confirmDelete() {
       </div>
     </section>
 
-    <!-- Settings & Share -->
-    <div style="display: flex; flex-direction: column; gap: 18px">
-      <section class="card section-card">
-        <h2 class="section-title">Compartir evento</h2>
-        <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-muted)">
-          Solo las personas con este código o enlace pueden ver y editar la lista.
-        </p>
-        <div class="share-box">
-          <span class="share-code">{{ event.share_code }}</span>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap">
-            <button type="button" class="btn btn-secondary btn-sm" @click="copyShareCode">
-              Copiar código
-            </button>
-            <button type="button" class="btn btn-primary btn-sm" @click="copyShareLink">
-              Copiar enlace
-            </button>
-          </div>
+    <!-- Settings -->
+    <section class="card section-card">
+      <h2 class="section-title" style="margin-bottom: 12px">Evento</h2>
+      <form style="display: flex; flex-direction: column; gap: 10px" @submit.prevent="handleSaveEvent">
+        <input v-model="eventName" class="input" type="text" placeholder="Nombre del evento" required />
+        <input v-model="eventDescription" class="input" type="text" placeholder="Descripción (opcional)" />
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px">
+          <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+          <button type="button" class="btn btn-danger-ghost btn-sm" @click="confirmDelete">
+            Eliminar evento
+          </button>
         </div>
-      </section>
-
-      <section class="card section-card">
-        <h2 class="section-title" style="margin-bottom: 12px">Ajustes del evento</h2>
-        <form style="display: flex; flex-direction: column; gap: 12px" @submit.prevent="handleSaveEvent">
-          <div class="field">
-            <label for="ev-name">Nombre</label>
-            <input id="ev-name" v-model="eventName" class="input" type="text" required />
-          </div>
-          <div class="field">
-            <label for="ev-desc">Descripción</label>
-            <textarea id="ev-desc" v-model="eventDescription" class="textarea" rows="2" />
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
-            <button type="submit" class="btn btn-primary btn-sm">Guardar cambios</button>
-            <button type="button" class="btn btn-danger-ghost btn-sm" @click="confirmDelete">
-              Eliminar evento
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+      </form>
+    </section>
   </div>
 </template>
