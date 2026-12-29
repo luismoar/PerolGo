@@ -575,8 +575,14 @@ function confirmDeleteItem() {
     </div>
 
     <!-- Single Purchase / Edit Modal -->
-    <div v-if="modalItem" class="modal-backdrop" @click.self="closeModal">
-      <form class="modal-panel" @submit.prevent="submitModal">
+    <div v-if="modalItem" class="modal-backdrop" @click.self="closeModal" @touchmove.self.prevent>
+      <form
+        class="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="modalMode === 'purchase' ? 'Registrar compra' : 'Editar artículo'"
+        @submit.prevent="submitModal"
+      >
         <h3>{{ modalMode === 'purchase' ? 'Registrar compra' : 'Editar artículo' }}</h3>
 
         <div v-if="modalMode === 'edit'" class="field">

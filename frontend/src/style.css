@@ -829,6 +829,12 @@ button {
 }
 
 /* Modal */
+html:has(.modal-backdrop),
+body:has(.modal-backdrop) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -838,11 +844,19 @@ button {
   display: grid;
   place-items: center;
   padding: 20px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 
 .modal-panel {
   width: 100%;
   max-width: 480px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   background: var(--surface);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
