@@ -98,6 +98,7 @@ def test_partial_participant_split_beer_example():
             (1, 4000, None),
             (2, 2000, [1, 4]),
         ],
+        expense_labels=[("Comida", None), ("Cerveza", "Bebidas")],
     )
     assert result.total_cents == 6000
     by_name = {b.name: b for b in result.balances}
@@ -105,6 +106,9 @@ def test_partial_participant_split_beer_example():
     assert by_name["Carlos"].share_cents == 2000
     assert by_name["Pilar"].share_cents == 1000
     assert by_name["Marta"].share_cents == 1000
+    assert sum(e.amount_cents for e in by_name["Juan"].breakdown) == 2000
+    assert [e.label for e in by_name["Juan"].breakdown] == ["Comida", "Cerveza"]
+    assert [e.label for e in by_name["Pilar"].breakdown] == ["Comida"]
     assert sum(b.net_cents for b in result.balances) == 0
 
     after = _apply_transfers({b.participant_id: b.net_cents for b in result.balances}, result.transfers)

@@ -154,6 +154,12 @@ class EventDetail(BaseModel):
     items: list[ListItemRead]
 
 
+class ShareBreakdownItem(BaseModel):
+    label: str
+    amount_cents: int
+    group_label: str | None = None
+
+
 class ParticipantBalance(BaseModel):
     participant_id: int
     name: str
@@ -161,6 +167,7 @@ class ParticipantBalance(BaseModel):
     paid_cents: int
     share_cents: int
     net_cents: int
+    breakdown: list[ShareBreakdownItem] = Field(default_factory=list)
 
 
 class TransferInstruction(BaseModel):

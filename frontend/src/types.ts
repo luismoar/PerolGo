@@ -47,6 +47,12 @@ export interface EventDetail {
   items: ListItem[]
 }
 
+export interface ShareBreakdownItem {
+  label: string
+  amount_cents: number
+  group_label?: string | null
+}
+
 export interface ParticipantBalance {
   participant_id: number
   name: string
@@ -54,6 +60,7 @@ export interface ParticipantBalance {
   paid_cents: number
   share_cents: number
   net_cents: number
+  breakdown?: ShareBreakdownItem[]
 }
 
 export interface TransferInstruction {

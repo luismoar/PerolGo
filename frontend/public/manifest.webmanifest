@@ -1,0 +1,19 @@
+{
+  "name": "PerolGo — Listas compartidas y cuadre de cuentas",
+  "short_name": "PerolGo",
+  "description": "Organiza listas compartidas entre amigos y cuadra cuentas con el mínimo número de pagos.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#2f5d46",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

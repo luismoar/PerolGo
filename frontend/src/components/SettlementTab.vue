@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { EventDetail, SettlementResponse, TransferInstruction } from '../types'
-import { buildShareSummary, formatCurrency, getInitials } from '../utils/format'
+import { ref } from 'vue'
+import type { EventDetail, SettlementPayment, SettlementResponse, TransferInstruction } from '../types'
+import { buildShareSummary, formatCurrency, getInitials, parseEuroToCents } from '../utils/format'
+import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   event: EventDetail
@@ -8,15 +10,49 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  copyText: [text: string, label: string]
+  shareText: [payload: { title: string; text: string }]
   settle: [payload: { from_id: number; to_id: number; amount_cents: number }]
   undoPayment: [paymentId: number]
+  addDirectExpense: [
+    payload: {
+      title: string
+      category: string
+      purchased: boolean
+      paid_by_id: number | null
+      amount_cents: number
+      split_between_ids?: number[] | null
+    },
+  ]
 }>()
 
-function copySummary() {
+const expandedParticipantId = ref<number | null>(null)
+const pendingUndoPayment = ref<SettlementPayment | null>(null)
+
+function confirmUndoPayment() {
+  if (!pendingUndoPayment.value) return
+  const id = pendingUndoPayment.value.id
+  pendingUndoPayment.value = null
+  emit('undoPayment', id)
+}
+
+// Direct expense modal (without adding to shopping list first)
+const showExpenseModal = ref(false)
+const expTitle = ref('')
+const expAmount = ref('')
+const expPaidById = ref('')
+const expSplitMode = ref<'all' | 'custom'>('all')
+const expSplitIds = ref<number[]>([])
+
+function toggleExpand(participantId: number) {
+  expandedParticipantId.value = expandedParticipantId.value === participantId ? null : participantId
+}
+
+function shareSummary() {
   if (!props.settlement) return
-  const text = buildShareSummary(props.event.name, props.settlement)
-  emit('copyText', text, 'Resumen copiado')
+  emit('shareText', {
+    title: `Cuadre — ${props.event.name}`,
+    text: buildShareSummary(props.event.name, props.settlement),
+  })
 }
 
 function handleSettle(t: TransferInstruction) {
@@ -26,6 +62,43 @@ function handleSettle(t: TransferInstruction) {
     amount_cents: t.amount_cents,
   })
 }
+
+function openExpenseModal() {
+  expTitle.value = ''
+  expAmount.value = ''
+  expPaidById.value = props.event.participants[0] ? String(props.event.participants[0].id) : ''
+  expSplitMode.value = 'all'
+  expSplitIds.value = []
+  showExpenseModal.value = true
+}
+
+function toggleSplitParticipant(id: number) {
+  expSplitIds.value = expSplitIds.value.includes(id)
+    ? expSplitIds.value.filter((x) => x !== id)
+    : [...expSplitIds.value, id]
+}
+
+function submitDirectExpense() {
+  const title = expTitle.value.trim()
+  const amount = parseEuroToCents(expAmount.value)
+  if (!title || amount <= 0) return
+  const splitPayload =
+    expSplitMode.value === 'custom' &&
+    expSplitIds.value.length > 0 &&
+    expSplitIds.value.length < props.event.participants.length
+      ? [...expSplitIds.value]
+      : null
+
+  emit('addDirectExpense', {
+    title,
+    category: 'Varios',
+    purchased: true,
+    paid_by_id: expPaidById.value ? Number(expPaidById.value) : null,
+    amount_cents: amount,
+    split_between_ids: splitPayload,
+  })
+  showExpenseModal.value = false
+}
 </script>
 
 <template>
@@ -34,12 +107,22 @@ function handleSettle(t: TransferInstruction) {
   </div>
 
   <div v-else>
-    <!-- Single clean Total card (removed misleading 'Por persona' & redundant 'Pagos') -->
-    <div class="card kpi-card" style="margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
-      <div class="kpi-label" style="font-size: 0.84rem">Total gastado</div>
-      <div class="kpi-value" style="color: var(--primary); margin-top: 0">
-        {{ formatCurrency(settlement.total_cents, settlement.currency) }}
+    <!-- Single clean Total card + quick direct expense button -->
+    <div class="card kpi-card total-banner">
+      <div>
+        <div class="kpi-label" style="font-size: 0.78rem">Total gastado</div>
+        <div class="kpi-value" style="color: var(--primary); margin-top: 2px">
+          {{ formatCurrency(settlement.total_cents, settlement.currency) }}
+        </div>
       </div>
+      <button
+        v-if="event.participants.length > 0"
+        type="button"
+        class="btn btn-primary btn-sm"
+        @click="openExpenseModal"
+      >
+        + Gasto directo
+      </button>
     </div>
 
     <div v-if="settlement.unassigned_expense_cents > 0" class="notice-box">
@@ -59,9 +142,9 @@ function handleSettle(t: TransferInstruction) {
             v-if="settlement.transfers.length > 0"
             type="button"
             class="btn btn-secondary btn-sm"
-            @click="copySummary"
+            @click="shareSummary"
           >
-            Copiar
+            Compartir
           </button>
         </div>
 
@@ -126,7 +209,7 @@ function handleSettle(t: TransferInstruction) {
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
-                @click="emit('undoPayment', p.id)"
+                @click="pendingUndoPayment = p"
               >
                 Deshacer
               </button>
@@ -135,34 +218,170 @@ function handleSettle(t: TransferInstruction) {
         </div>
       </section>
 
-      <!-- Compact balances -->
+      <!-- Expandable Balance Breakdown -->
       <section class="card section-card">
         <div class="section-header">
           <h2 class="section-title">Balance</h2>
+          <small style="color: var(--text-soft); font-size: 0.78rem">
+            Pulsa para ver el desglose
+          </small>
         </div>
 
         <div class="balance-list">
-          <div v-for="b in settlement.balances" :key="b.participant_id" class="balance-row-compact">
-            <div class="balance-person">
-              <span class="avatar avatar-sm" :style="{ background: b.color }">
-                {{ getInitials(b.name) }}
-              </span>
-              <div style="display: flex; flex-direction: column; line-height: 1.25">
-                <span>{{ b.name }}</span>
-                <small style="color: var(--text-soft); font-weight: 400; font-size: 0.78rem">
-                  pagó {{ formatCurrency(b.paid_cents, settlement.currency) }} · parte {{ formatCurrency(b.share_cents, settlement.currency) }}
-                </small>
-              </div>
-            </div>
-            <span
-              class="pill"
-              :class="b.net_cents > 0 ? 'pill-positive' : b.net_cents < 0 ? 'pill-negative' : ''"
+          <div
+            v-for="b in settlement.balances"
+            :key="b.participant_id"
+            class="balance-block"
+          >
+            <button
+              type="button"
+              class="balance-row-btn"
+              :aria-expanded="expandedParticipantId === b.participant_id"
+              @click="toggleExpand(b.participant_id)"
             >
-              {{ b.net_cents > 0 ? '+' : '' }}{{ formatCurrency(b.net_cents, settlement.currency) }}
-            </span>
+              <div class="balance-person">
+                <span class="avatar avatar-sm" :style="{ background: b.color }">
+                  {{ getInitials(b.name) }}
+                </span>
+                <div style="display: flex; flex-direction: column; line-height: 1.25; text-align: left">
+                  <span>{{ b.name }}</span>
+                  <small style="color: var(--text-soft); font-weight: 400; font-size: 0.78rem">
+                    pagó {{ formatCurrency(b.paid_cents, settlement.currency) }} · parte {{ formatCurrency(b.share_cents, settlement.currency) }}
+                  </small>
+                </div>
+              </div>
+              <div style="display: inline-flex; align-items: center; gap: 6px">
+                <span
+                  class="pill"
+                  :class="b.net_cents > 0 ? 'pill-positive' : b.net_cents < 0 ? 'pill-negative' : ''"
+                >
+                  {{ b.net_cents > 0 ? '+' : '' }}{{ formatCurrency(b.net_cents, settlement.currency) }}
+                </span>
+                <span class="chevron" :class="{ open: expandedParticipantId === b.participant_id }" aria-hidden="true">▾</span>
+              </div>
+            </button>
+
+            <div
+              v-if="expandedParticipantId === b.participant_id"
+              class="breakdown-panel"
+            >
+              <p v-if="!b.breakdown || b.breakdown.length === 0" class="breakdown-empty">
+                No participa en ningún gasto todavía.
+              </p>
+              <ul v-else class="breakdown-list">
+                <li v-for="(entry, idx) in b.breakdown" :key="`${entry.label}-${idx}`">
+                  <span>
+                    {{ entry.label }}
+                    <small v-if="entry.group_label" style="color: var(--text-soft)">
+                      ({{ entry.group_label }})
+                    </small>
+                  </span>
+                  <strong>{{ formatCurrency(entry.amount_cents, settlement.currency) }}</strong>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
       </section>
     </template>
+
+    <!-- Direct Expense Modal -->
+    <div v-if="showExpenseModal" class="modal-backdrop" @click.self="showExpenseModal = false">
+      <form class="modal-panel" @submit.prevent="submitDirectExpense">
+        <h3>Añadir gasto directo</h3>
+
+        <div class="field">
+          <label for="exp-title">Concepto</label>
+          <input
+            id="exp-title"
+            v-model="expTitle"
+            class="input"
+            type="text"
+            placeholder="Ej. Hielo, aparcamiento, gasolina..."
+            required
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="exp-amount">Importe (€)</label>
+            <input
+              id="exp-amount"
+              v-model="expAmount"
+              class="input"
+              type="text"
+              inputmode="decimal"
+              placeholder="Ej. 12,50"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="exp-paid-by">Pagado por</label>
+            <select id="exp-paid-by" v-model="expPaidById" class="select">
+              <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+                {{ p.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Quién participa en este gasto</label>
+          <div class="split-toggle">
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: expSplitMode === 'all' }"
+              @click="expSplitMode = 'all'"
+            >
+              Todos
+            </button>
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: expSplitMode === 'custom' }"
+              @click="expSplitMode = 'custom'"
+            >
+              Solo algunos
+            </button>
+          </div>
+          <div v-if="expSplitMode === 'custom'" class="split-chips">
+            <button
+              v-for="p in event.participants"
+              :key="p.id"
+              type="button"
+              class="split-chip"
+              :class="{ active: expSplitIds.includes(p.id) }"
+              @click="toggleSplitParticipant(p.id)"
+            >
+              {{ p.name }}
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" @click="showExpenseModal = false">
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="expSplitMode === 'custom' && expSplitIds.length === 0"
+          >
+            Guardar gasto
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <ConfirmModal
+      :open="pendingUndoPayment !== null"
+      title="Deshacer pago"
+      :message="`¿Deshacer el pago de ${pendingUndoPayment?.from_name ?? ''} a ${pendingUndoPayment?.to_name ?? ''} (${formatCurrency(pendingUndoPayment?.amount_cents ?? 0, settlement.currency)})? Volverá a aparecer como deuda pendiente.`"
+      confirm-label="Deshacer"
+      :danger="true"
+      @cancel="pendingUndoPayment = null"
+      @confirm="confirmUndoPayment"
+    />
   </div>
 </template>

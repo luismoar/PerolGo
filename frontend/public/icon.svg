@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#2f5d46" />
+  <circle cx="388" cy="124" r="34" fill="#c8643b" />
+  <text
+    x="246"
+    y="344"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, sans-serif"
+    font-size="270"
+    font-weight="800"
+    fill="#ffffff"
+  >P</text>
+</svg>

@@ -11,6 +11,13 @@ class ParticipantInfo:
 
 
 @dataclass(frozen=True)
+class ShareBreakdownEntry:
+    label: str
+    amount_cents: int
+    group_label: str | None = None
+
+
+@dataclass(frozen=True)
 class BalanceResult:
     participant_id: int
     name: str
@@ -18,6 +25,7 @@ class BalanceResult:
     paid_cents: int
     share_cents: int
     net_cents: int
+    breakdown: tuple[ShareBreakdownEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,7 @@ def compute_settlement(
     participants: list[ParticipantInfo],
     expenses: list[tuple[int | None, int] | tuple[int | None, int, list[int] | None]],
     payments: list[tuple[int, int, int]] | None = None,
+    expense_labels: list[tuple[str, str | None]] | None = None,
 ) -> SettlementResult:
     ordered = sorted(participants, key=lambda p: p.id)
     participant_ids = {p.id for p in ordered}
@@ -138,11 +147,12 @@ def compute_settlement(
 
     paid_by_id: dict[int, int] = {p.id: 0 for p in ordered}
     share_by_id: dict[int, int] = {p.id: 0 for p in ordered}
+    breakdown_by_id: dict[int, list[ShareBreakdownEntry]] = {p.id: [] for p in ordered}
     settled_delta_by_id: dict[int, int] = {p.id: 0 for p in ordered}
     unassigned_expense_cents = 0
     total_cents = 0
 
-    for expense in expenses:
+    for exp_idx, expense in enumerate(expenses):
         if len(expense) == 3:
             payer_id, amount_cents, raw_split_ids = expense
         else:
@@ -162,11 +172,20 @@ def compute_settlement(
                 beneficiaries = ordered_ids
 
             if beneficiaries:
+                label, group_label = (
+                    expense_labels[exp_idx]
+                    if expense_labels and exp_idx < len(expense_labels)
+                    else ("Gasto", None)
+                )
                 b_count = len(beneficiaries)
                 b_base = amount_cents // b_count
                 b_rem = amount_cents % b_count
                 for idx, bid in enumerate(beneficiaries):
-                    share_by_id[bid] += b_base + (1 if idx < b_rem else 0)
+                    part = b_base + (1 if idx < b_rem else 0)
+                    share_by_id[bid] += part
+                    breakdown_by_id[bid].append(
+                        ShareBreakdownEntry(label=label, amount_cents=part, group_label=group_label)
+                    )
         else:
             unassigned_expense_cents += amount_cents
 
@@ -204,6 +223,7 @@ def compute_settlement(
                 paid_cents=paid,
                 share_cents=share_cents,
                 net_cents=net,
+                breakdown=tuple(breakdown_by_id[info.id]),
             )
         )
         if net != 0:

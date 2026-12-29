@@ -1,54 +1,65 @@
 # PerolGo
 
-App web para organizar **listas compartidas de compras** entre amigos (picnics, barbacoas, escapadas, pisos compartidos) y **cuadrar cuentas automáticamente** con el **mínimo número posible de transferencias**.
+App web **mobile-first** (instalable como **PWA**) para organizar **listas compartidas de compras** entre amigos (picnics, barbacoas, escapadas, pisos compartidos) y **cuadrar cuentas automáticamente** con el **mínimo número posible de transferencias**.
 
-**Demo en vivo:** https://perolgo.cloud.run
+**App en vivo:** https://perolgo.cloud.run
 
-## Qué resuelve
+## Características principales
 
-Cuando un grupo organiza una comida o un viaje:
-1. Cada persona añade lo que hace falta a una **lista compartida**, se asigna artículos y los marca como comprados indicando quién pagó y el importe real.
-2. **PerolGo** calcula al céntimo cuánto corresponde a cada participante, el balance neto de cada uno y la lista exacta de transferencias mínimas para dejar todas las cuentas a cero.
-3. Incluye un resumen listo para copiar y pegar en WhatsApp y un **código compartible** por evento.
-
-Al arrancar por primera vez, la app carga un evento de ejemplo (*Picnic en el Parque*): 7 amigos, Juan ha pagado 100 € de carne y Pilar 50 € de refrescos.
+- **Listas compartidas:** añade artículos con descripción, cantidad y persona encargada, y edita cualquier detalle tocando el artículo.
+- **Compra individual o conjunta (ticket compartido):** marca un artículo directamente con *Comprar*, o selecciona los checkboxes de varios artículos pendientes para introducir el **total del ticket** en un solo paso (p. ej. la cuenta de la carnicería).
+- **Reparto por artículo (`Todos` / `Solo algunos`):** elige quién participa en cada gasto (p. ej. solo quienes beben cerveza). El motor calcula todo al céntimo para que la suma de balances netos sea siempre `0`.
+- **Gasto directo desde Cuadre:** añade gastos rápidos sin pasar antes por la lista (hielo, aparcamiento, gasolina).
+- **Cuadre y liquidación mínima:**
+  - Cálculo exacto del menor número de transferencias.
+  - Botón **Saldar** para registrar deudas pagadas e historial **Deudas saldadas** con opción **Deshacer**.
+  - **Desglose por persona** desplegable en *Balance* para ver exactamente qué artículos componen la parte de cada uno.
+- **Acceso privado por código:** cada navegador solo ve los eventos cuyo código ha introducido o creado (`localStorage`), sin registro ni contraseñas. Comparte enlaces directos (`https://perolgo.cloud.run/?code=CODIGO`) usando la **hoja nativa de compartir** del móvil (con fallback automático a portapapeles).
+- **Actualización ligera:** botón manual de refresco y recarga automática al volver a la pestaña (`visibilitychange`).
+- **Confirmaciones propias:** modales coherentes con el diseño de la app (*bottom sheet* en móvil) para quitar evento, eliminar evento, quitar participante, eliminar artículo y deshacer pago.
+- **Instalable como PWA:** manifiesto, icono propio y service worker ligero para añadir PerolGo a la pantalla de inicio del móvil.
 
 ## Arquitectura
 
-Monorepo simple y mantenible:
-
 ```text
 PerolGo/
-├── backend/                  # FastAPI + SQLModel (SQLite en local, PostgreSQL en producción)
+├── backend/
 │   ├── app/
-│   │   ├── main.py           # Rutas REST y CORS
-│   │   ├── models.py         # Tablas Event, Participant, ListItem
-│   │   ├── schemas.py        # Contratos Pydantic v2
-│   │   ├── settlement.py     # Motor de cuadre en céntimos + optimización exacta
-│   │   ├── seed.py           # Datos iniciales de ejemplo
-│   │   └── database.py       # Motor SQLAlchemy / SQLModel
-│   └── tests/                # Suite pytest (API + algoritmo de liquidación)
-└── frontend/                 # Vue 3 + TypeScript + Vite + CSS nativo
-    └── src/
-        ├── App.vue           # Vista principal, eventos y navegación por pestañas
-        ├── components/       # ListTab, SettlementTab, GroupTab
-        ├── utils/format.ts   # Moneda en céntimos, iniciales y resumen compartible
-        ├── api.ts            # Cliente REST tipado
-        └── style.css         # Sistema de diseño propio responsive
+│   │   ├── main.py             # API REST FastAPI (SQLModel: SQLite / PostgreSQL)
+│   │   ├── cloud_main.py       # Entrypoint Cloud Run (Firestore Enterprise REST v1)
+│   │   ├── firestore_store.py  # Cliente Firestore sin dependencias C
+│   │   ├── models.py           # Event, Participant, ListItem, SettlementPayment
+│   │   ├── schemas.py          # Contratos Pydantic v2
+│   │   ├── settlement.py       # Motor de cuadre en céntimos + optimización exacta
+│   │   ├── seed.py             # Datos de ejemplo iniciales
+│   │   └── database.py         # Configuración SQLAlchemy / SQLModel
+│   ├── requirements.txt        # Dependencias locales y tests
+│   ├── requirements-prod.txt   # Dependencias ligeras para Cloud Run
+│   └── tests/                  # Suite pytest (11 tests)
+├── frontend/
+│   ├── public/                 # manifest.webmanifest, icon.svg, sw.js (PWA)
+│   └── src/
+│       ├── App.vue             # Navegación, localStorage, refresco y modales
+│       ├── components/         # ListTab, SettlementTab, GroupTab, ConfirmModal
+│       ├── utils/              # format.ts, storage.ts, share.ts (+ tests Vitest)
+│       ├── api.ts              # Cliente REST tipado
+│       └── style.css           # Sistema de diseño propio mobile-first
+└── firestore.rules             # Reglas restrictivas (acceso solo vía backend IAM)
 ```
 
 ## Algoritmo de liquidación mínima
 
-Todos los importes se gestionan en **céntimos enteros** para evitar errores de punto flotante.
+Todos los importes se gestionan en **céntimos enteros** para evitar errores de redondeo:
 
-- **Reparto justo:** si `total % n = r`, los primeros `r` participantes asumen 1 céntimo adicional. Así, la suma de cuotas coincide siempre con el gasto total y la suma de balances netos es exactamente `0`.
+- **Reparto exacto por artículo:** si `amount_cents % k = r`, los primeros `r` participantes de ese gasto asumen 1 céntimo adicional. Cada gasto guarda también su desglose por persona.
 - **Mínimo número de transferencias:**
-  - Para grupos de hasta **12 personas con saldo distinto de cero**, usa **programación dinámica con máscaras de bits** (`exact`) para encontrar la partición máxima en subconjuntos disjuntos de suma cero. Como un subconjunto de tamaño `k` se liquida en `k - 1` transferencias, maximizar el número de subconjuntos garantiza matemáticamente el **mínimo absoluto** de movimientos.
+  - Hasta **12 personas con saldo distinto de cero**, aplica **programación dinámica con máscaras de bits** (`exact`) para maximizar el número de subconjuntos disjuntos de suma cero (`m - s` transferencias exactas).
   - Para grupos mayores, aplica el algoritmo **greedy** emparejando al mayor deudor con el mayor acreedor.
+- **Deudas saldadas:** los pagos registrados ajustan únicamente el saldo neto (`paid - share + sent - received`) sin alterar el gasto total ni las cuotas individuales.
 
 ## Cómo ejecutarlo en local
 
-### 1. Backend (FastAPI)
+### 1. Backend (FastAPI + SQLite)
 
 ```bash
 cd backend
@@ -58,12 +69,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-La API queda disponible en `http://127.0.0.1:8000` (documentación interactiva en `/docs`).
-
-Variables opcionales:
-- `DATABASE_URL` (por defecto `sqlite:///./perolgo.db`, admite PostgreSQL).
-- `CORS_ORIGINS` (por defecto `http://localhost:5173,http://127.0.0.1:5173`).
-- `PEROLGO_SEED=0` para desactivar los datos de ejemplo iniciales.
+API en `http://127.0.0.1:8000` (Swagger en `/docs`).
 
 ### 2. Frontend (Vue 3 + Vite)
 
@@ -73,15 +79,15 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:5173`. En desarrollo, Vite redirige automáticamente `/api` al backend en `http://127.0.0.1:8000`.
+Abre `http://localhost:5173`. Vite redirige automáticamente `/api` al backend local.
 
 ## Tests
 
 ```bash
-# Backend
+# Backend (11 tests)
 cd backend && pytest -v
 
-# Frontend
+# Frontend (7 tests + type check + build)
 cd frontend && npm test && npm run build
 ```
 
@@ -89,10 +95,13 @@ cd frontend && npm test && npm run build
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| `GET` | `/api/health` | Estado del servicio |
-| `GET` / `POST` | `/api/events` | Listar y crear eventos |
+| `GET` | `/api/health` | Estado del servicio y motor de almacenamiento |
+| `POST` | `/api/events/lookup` | Devuelve únicamente los eventos cuyos códigos se envían |
+| `POST` | `/api/events` | Crea un evento con participantes iniciales |
 | `GET` / `PATCH` / `DELETE` | `/api/events/{id}` | Detalle, edición y borrado de evento |
-| `GET` | `/api/events/by-code/{code}` | Buscar evento por código compartible |
-| `POST` / `DELETE` | `/api/events/{id}/participants[/{pid}]` | Gestionar participantes |
-| `POST` / `PATCH` / `DELETE` | `/api/events/{id}/items[/{iid}]` | Gestionar ítems de la lista compartida |
-| `GET` | `/api/events/{id}/settlement` | Balances por persona y transferencias mínimas |
+| `GET` | `/api/events/by-code/{code}` | Abre un evento por su código compartible |
+| `POST` / `DELETE` | `/api/events/{id}/participants[/{pid}]` | Añadir o quitar participantes |
+| `POST` / `PATCH` / `DELETE` | `/api/events/{id}/items[/{iid}]` | Alta, edición, reparto parcial y borrado de artículos |
+| `POST` | `/api/events/{id}/items/bulk-purchase` | Compra conjunta (ticket compartido) |
+| `GET` | `/api/events/{id}/settlement` | Total, transferencias mínimas, deudas saldadas y balance con desglose |
+| `POST` / `DELETE` | `/api/events/{id}/settlement/payments[/{pid}]` | Saldar o deshacer un pago |

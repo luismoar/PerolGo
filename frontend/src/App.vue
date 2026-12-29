@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './api'
+import ConfirmModal from './components/ConfirmModal.vue'
 import GroupTab from './components/GroupTab.vue'
 import ListTab from './components/ListTab.vue'
 import SettlementTab from './components/SettlementTab.vue'
 import type { EventDetail, EventSummary, SettlementResponse } from './types'
 import { formatCurrency } from './utils/format'
+import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
   loadSavedCodes,
@@ -18,6 +20,7 @@ const activeEvent = ref<EventDetail | null>(null)
 const settlement = ref<SettlementResponse | null>(null)
 const activeTab = ref<'list' | 'settlement' | 'group'>('list')
 const loading = ref(true)
+const refreshing = ref(false)
 const errorMessage = ref('')
 
 // Create Event Modal
@@ -30,6 +33,9 @@ const createParticipants = ref<string[]>([])
 // Join by Code Modal
 const showCodeModal = ref(false)
 const codeInput = ref('')
+
+// Remove event card confirmation
+const pendingForget = ref<{ code: string; name: string } | null>(null)
 
 // Toast
 const toastMessage = ref('')
@@ -54,6 +60,25 @@ async function copyText(text: string, label: string) {
   } catch {
     notify(`Copia manualmente: ${text}`)
   }
+}
+
+async function handleShareEvent(payload: { name: string; url: string }) {
+  const result = await shareOrCopy({
+    title: `PerolGo — ${payload.name}`,
+    text: `Únete a la lista de "${payload.name}" en PerolGo:`,
+    url: payload.url,
+  })
+  if (result === 'copied') notify('Enlace copiado')
+  else if (result === 'manual') notify(`Copia manualmente: ${payload.url}`)
+}
+
+async function handleShareText(payload: { title: string; text: string }) {
+  const result = await shareOrCopy({
+    title: payload.title,
+    text: payload.text,
+  })
+  if (result === 'copied') notify('Resumen copiado')
+  else if (result === 'manual') notify('No se pudo copiar automáticamente', true)
 }
 
 async function loadEvents() {
@@ -92,12 +117,22 @@ async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' =
   }
 }
 
-async function refreshActiveEvent() {
-  if (!activeEvent.value) return
-  const id = activeEvent.value.id
-  const [detail, settled] = await Promise.all([api.getEvent(id), api.getSettlement(id)])
-  activeEvent.value = detail
-  settlement.value = settled
+async function refreshActiveEvent(showFeedback = false) {
+  if (!activeEvent.value || refreshing.value) return
+  refreshing.value = true
+  try {
+    const id = activeEvent.value.id
+    const [detail, settled] = await Promise.all([api.getEvent(id), api.getSettlement(id)])
+    activeEvent.value = detail
+    settlement.value = settled
+    if (showFeedback) notify('Datos actualizados')
+  } catch (err) {
+    if (showFeedback) {
+      notify(err instanceof Error ? err.message : 'No se pudo actualizar.', true)
+    }
+  } finally {
+    refreshing.value = false
+  }
 }
 
 async function goHome() {
@@ -106,12 +141,12 @@ async function goHome() {
   await loadEvents()
 }
 
-function forgetEvent(shareCode: string, name: string) {
-  if (!window.confirm(`¿Quitar "${name}" de tu lista? (No se borra para el resto del grupo.)`)) {
-    return
-  }
-  removeSavedCode(shareCode)
-  events.value = events.value.filter((ev) => ev.share_code !== shareCode)
+function confirmForgetEvent() {
+  if (!pendingForget.value) return
+  const code = pendingForget.value.code
+  pendingForget.value = null
+  removeSavedCode(code)
+  events.value = events.value.filter((ev) => ev.share_code !== code)
   notify('Evento quitado de tu lista')
 }
 
@@ -194,6 +229,24 @@ async function handleAddItem(payload: {
     notify('Artículo añadido')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo añadir el artículo.', true)
+  }
+}
+
+async function handleAddDirectExpense(payload: {
+  title: string
+  category: string
+  purchased: boolean
+  paid_by_id: number | null
+  amount_cents: number
+  split_between_ids?: number[] | null
+}) {
+  if (!activeEvent.value) return
+  try {
+    await api.addItem(activeEvent.value.id, payload)
+    await refreshActiveEvent()
+    notify('Gasto añadido')
+  } catch (err) {
+    notify(err instanceof Error ? err.message : 'No se pudo añadir el gasto.', true)
   }
 }
 
@@ -326,7 +379,18 @@ function progressPercent(ev: EventSummary): number {
   return Math.round((ev.purchased_count / ev.item_count) * 100)
 }
 
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    if (activeEvent.value) {
+      refreshActiveEvent(false)
+    } else {
+      loadEvents()
+    }
+  }
+}
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   const params = new URLSearchParams(window.location.search)
   const urlCode = params.get('code')
   if (urlCode) {
@@ -336,6 +400,10 @@ onMounted(async () => {
     if (opened) return
   }
   await loadEvents()
+})
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 
@@ -426,7 +494,7 @@ onMounted(async () => {
                     class="btn btn-ghost btn-icon"
                     title="Compartir enlace"
                     :aria-label="`Compartir ${ev.name}`"
-                    @click.stop="copyText(buildEventShareUrl(ev.share_code), 'Enlace copiado')"
+                    @click.stop="handleShareEvent({ name: ev.name, url: buildEventShareUrl(ev.share_code) })"
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="18" cy="5" r="3" />
@@ -441,7 +509,7 @@ onMounted(async () => {
                     class="btn btn-ghost btn-icon"
                     title="Quitar de mi lista"
                     :aria-label="`Quitar ${ev.name} de mi lista`"
-                    @click.stop="forgetEvent(ev.share_code, ev.name)"
+                    @click.stop="pendingForget = { code: ev.share_code, name: ev.name }"
                   >
                     ×
                   </button>
@@ -454,9 +522,24 @@ onMounted(async () => {
 
       <!-- Event Detail View -->
       <template v-else>
-        <button type="button" class="back-link" @click="goHome">
-          ← Tus eventos
-        </button>
+        <div class="detail-top-row">
+          <button type="button" class="back-link" @click="goHome">
+            ← Tus eventos
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon refresh-btn"
+            :class="{ spinning: refreshing }"
+            title="Actualizar datos"
+            aria-label="Actualizar datos"
+            @click="refreshActiveEvent(true)"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+              <polyline points="21 3 21 8 16 8" />
+            </svg>
+          </button>
+        </div>
 
         <div class="detail-header">
           <div>
@@ -504,9 +587,10 @@ onMounted(async () => {
           v-else-if="activeTab === 'settlement'"
           :event="activeEvent"
           :settlement="settlement"
-          @copy-text="copyText"
+          @share-text="handleShareText"
           @settle="handleSettleTransfer"
           @undo-payment="handleUndoPayment"
+          @add-direct-expense="handleAddDirectExpense"
         />
         <GroupTab
           v-else
@@ -516,6 +600,7 @@ onMounted(async () => {
           @update-event="handleUpdateEvent"
           @delete-event="handleDeleteEvent"
           @copy-text="copyText"
+          @share-event="handleShareEvent"
         />
       </template>
     </main>
@@ -593,6 +678,17 @@ onMounted(async () => {
         </div>
       </form>
     </div>
+
+    <!-- Remove Event Card Confirmation Modal -->
+    <ConfirmModal
+      :open="pendingForget !== null"
+      title="Quitar de tu lista"
+      :message="`¿Quitar &quot;${pendingForget?.name ?? ''}&quot; de tu lista? No se borra para el resto del grupo.`"
+      confirm-label="Quitar"
+      :danger="true"
+      @cancel="pendingForget = null"
+      @confirm="confirmForgetEvent"
+    />
 
     <!-- Toast -->
     <div v-if="toastMessage" class="toast" :class="{ error: toastIsError }" role="status">

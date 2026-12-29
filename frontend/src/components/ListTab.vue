@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ITEM_CATEGORIES, type EventDetail, type ListItem } from '../types'
 import { centsToInputValue, formatCurrency, parseEuroToCents } from '../utils/format'
+import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   event: EventDetail
@@ -282,9 +283,17 @@ function submitModal() {
   closeModal()
 }
 
+const pendingDeleteItem = ref<{ id: number; title: string } | null>(null)
+
 function deleteFromModal() {
   if (!modalItem.value) return
-  const id = modalItem.value.id
+  pendingDeleteItem.value = { id: modalItem.value.id, title: modalItem.value.title }
+}
+
+function confirmDeleteItem() {
+  if (!pendingDeleteItem.value) return
+  const id = pendingDeleteItem.value.id
+  pendingDeleteItem.value = null
   closeModal()
   emit('deleteItem', id)
 }
@@ -697,5 +706,15 @@ function deleteFromModal() {
         </div>
       </form>
     </div>
+
+    <ConfirmModal
+      :open="pendingDeleteItem !== null"
+      title="Eliminar artículo"
+      :message="`¿Eliminar &quot;${pendingDeleteItem?.title ?? ''}&quot; de la lista?`"
+      confirm-label="Eliminar"
+      :danger="true"
+      @cancel="pendingDeleteItem = null"
+      @confirm="confirmDeleteItem"
+    />
   </div>
 </template>

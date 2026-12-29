@@ -28,6 +28,7 @@ from .schemas import (
     SettlementPaymentCreate,
     SettlementPaymentRead,
     SettlementResponse,
+    ShareBreakdownItem,
     TransferInstruction,
 )
 from .seed import seed_demo_data
@@ -524,6 +525,7 @@ def get_settlement(
             for item in items
         ],
         payments=[(pmt.from_id, pmt.to_id, pmt.amount_cents) for pmt in payments],
+        expense_labels=[(item.title, item.purchase_group_label) for item in items],
     )
 
     return SettlementResponse(
@@ -542,6 +544,14 @@ def get_settlement(
                 paid_cents=b.paid_cents,
                 share_cents=b.share_cents,
                 net_cents=b.net_cents,
+                breakdown=[
+                    ShareBreakdownItem(
+                        label=entry.label,
+                        amount_cents=entry.amount_cents,
+                        group_label=entry.group_label,
+                    )
+                    for entry in b.breakdown
+                ],
             )
             for b in result.balances
         ],
