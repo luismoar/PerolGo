@@ -86,3 +86,26 @@ def test_greedy_fallback_for_large_group():
     assert len(result.transfers) == 14
     after = _apply_transfers({b.participant_id: b.net_cents for b in result.balances}, result.transfers)
     assert all(val == 0 for val in after.values())
+
+
+def test_partial_participant_split_beer_example():
+    people = _make_people(["Juan", "Pilar", "Marta", "Carlos"])
+    # Food: 40€ split among all 4 (10€ each)
+    # Beer: 20€ split only between Juan and Carlos (10€ each)
+    result = compute_settlement(
+        participants=people,
+        expenses=[
+            (1, 4000, None),
+            (2, 2000, [1, 4]),
+        ],
+    )
+    assert result.total_cents == 6000
+    by_name = {b.name: b for b in result.balances}
+    assert by_name["Juan"].share_cents == 2000
+    assert by_name["Carlos"].share_cents == 2000
+    assert by_name["Pilar"].share_cents == 1000
+    assert by_name["Marta"].share_cents == 1000
+    assert sum(b.net_cents for b in result.balances) == 0
+
+    after = _apply_transfers({b.participant_id: b.net_cents for b in result.balances}, result.transfers)
+    assert all(val == 0 for val in after.values())

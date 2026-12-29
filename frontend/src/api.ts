@@ -91,6 +91,7 @@ export const api = {
       purchased?: boolean
       paid_by_id?: number | null
       amount_cents?: number
+      split_between_ids?: number[] | null
     },
   ): Promise<ListItem> {
     return request<ListItem>(`/api/events/${eventId}/items`, {
@@ -110,6 +111,7 @@ export const api = {
       purchased?: boolean
       paid_by_id?: number | null
       amount_cents?: number
+      split_between_ids?: number[] | null
     },
   ): Promise<ListItem> {
     return request<ListItem>(`/api/events/${eventId}/items/${itemId}`, {
@@ -129,6 +131,7 @@ export const api = {
       paid_by_id: number | null
       amount_cents: number
       group_label?: string
+      split_between_ids?: number[] | null
     },
   ): Promise<ListItem[]> {
     return request<ListItem[]>(`/api/events/${eventId}/items/bulk-purchase`, {

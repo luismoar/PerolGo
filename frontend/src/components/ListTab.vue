@@ -27,6 +27,7 @@ const emit = defineEmits<{
       purchased?: boolean
       paid_by_id?: number | null
       amount_cents?: number
+      split_between_ids?: number[] | null
     },
   ]
   deleteItem: [itemId: number]
@@ -36,6 +37,7 @@ const emit = defineEmits<{
       paid_by_id: number | null
       amount_cents: number
       group_label?: string
+      split_between_ids?: number[] | null
     },
   ]
 }>()
@@ -57,6 +59,8 @@ const formAssignedId = ref('')
 const formPaidById = ref('')
 const formAmount = ref('')
 const formPurchased = ref(false)
+const formSplitMode = ref<'all' | 'custom'>('all')
+const formSplitIds = ref<number[]>([])
 
 // Multi-select / collective purchase mode
 const selectMode = ref(false)
@@ -65,6 +69,8 @@ const showBulkModal = ref(false)
 const bulkAmount = ref('')
 const bulkPaidById = ref('')
 const bulkLabel = ref('')
+const bulkSplitMode = ref<'all' | 'custom'>('all')
+const bulkSplitIds = ref<number[]>([])
 
 const participantMap = computed(() => {
   const map = new Map<number, { name: string; color: string }>()
@@ -118,6 +124,43 @@ const bulkPayerName = computed(() => {
   return participantMap.value.get(Number(bulkPaidById.value))?.name ?? ''
 })
 
+function splitBadgeLabel(item: ListItem): string | null {
+  const ids = item.split_between_ids
+  if (!ids || ids.length === 0) return null
+  if (ids.length >= props.event.participants.length) return null
+  if (ids.length <= 3) {
+    const names = ids
+      .map((id) => participantMap.value.get(id)?.name)
+      .filter((n): n is string => Boolean(n))
+    if (names.length > 0) return `Entre ${names.join(', ')}`
+  }
+  return `Entre ${ids.length}`
+}
+
+function toggleId(target: number[], id: number): number[] {
+  return target.includes(id) ? target.filter((x) => x !== id) : [...target, id]
+}
+
+function switchFormSplitMode(mode: 'all' | 'custom') {
+  formSplitMode.value = mode
+  if (mode === 'custom' && formSplitIds.value.length === 0) {
+    formSplitIds.value = props.event.participants.map((p) => p.id)
+  }
+}
+
+function switchBulkSplitMode(mode: 'all' | 'custom') {
+  bulkSplitMode.value = mode
+  if (mode === 'custom' && bulkSplitIds.value.length === 0) {
+    bulkSplitIds.value = props.event.participants.map((p) => p.id)
+  }
+}
+
+function resolveSplitPayload(mode: 'all' | 'custom', ids: number[]): number[] | null {
+  if (mode === 'all') return null
+  if (ids.length === 0 || ids.length >= props.event.participants.length) return null
+  return [...ids]
+}
+
 function isSelected(id: number): boolean {
   return selectedIds.value.includes(id)
 }
@@ -128,11 +171,7 @@ function toggleSelectMode() {
 }
 
 function toggleSelectItem(id: number) {
-  if (isSelected(id)) {
-    selectedIds.value = selectedIds.value.filter((itemId) => itemId !== id)
-  } else {
-    selectedIds.value = [...selectedIds.value, id]
-  }
+  selectedIds.value = toggleId(selectedIds.value, id)
 }
 
 function openBulkModal() {
@@ -155,6 +194,8 @@ function openBulkModal() {
   bulkPaidById.value = defaultPayer ? String(defaultPayer) : ''
   bulkAmount.value = ''
   bulkLabel.value = ''
+  bulkSplitMode.value = 'all'
+  bulkSplitIds.value = props.event.participants.map((p) => p.id)
   showBulkModal.value = true
 }
 
@@ -165,6 +206,7 @@ function submitBulkPurchase() {
     paid_by_id: bulkPaidById.value ? Number(bulkPaidById.value) : null,
     amount_cents: parseEuroToCents(bulkAmount.value),
     group_label: bulkLabel.value.trim(),
+    split_between_ids: resolveSplitPayload(bulkSplitMode.value, bulkSplitIds.value),
   })
   showBulkModal.value = false
   selectMode.value = false
@@ -217,6 +259,15 @@ function openModal(item: ListItem, mode: 'purchase' | 'edit') {
   formPaidById.value = defaultPayer ? String(defaultPayer) : ''
   formAmount.value = centsToInputValue(item.amount_cents)
   formPurchased.value = mode === 'purchase' ? true : item.purchased
+
+  const existingSplit = item.split_between_ids
+  if (existingSplit && existingSplit.length > 0 && existingSplit.length < props.event.participants.length) {
+    formSplitMode.value = 'custom'
+    formSplitIds.value = [...existingSplit]
+  } else {
+    formSplitMode.value = 'all'
+    formSplitIds.value = props.event.participants.map((p) => p.id)
+  }
 }
 
 function closeModal() {
@@ -234,6 +285,7 @@ function submitModal() {
     purchased: modalMode.value === 'purchase' ? true : formPurchased.value,
     paid_by_id: formPaidById.value ? Number(formPaidById.value) : null,
     amount_cents: parseEuroToCents(formAmount.value),
+    split_between_ids: resolveSplitPayload(formSplitMode.value, formSplitIds.value),
   })
   closeModal()
 }
@@ -384,6 +436,9 @@ function deleteFromModal() {
             <span v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
               {{ participantMap.get(item.assigned_to_id)?.name }}
             </span>
+            <span v-if="splitBadgeLabel(item)" class="pill pill-accent">
+              {{ splitBadgeLabel(item) }}
+            </span>
             <span
               v-if="item.purchase_group_id && groupTotals.get(item.purchase_group_id)"
               class="pill pill-primary"
@@ -477,6 +532,41 @@ function deleteFromModal() {
           </div>
         </div>
 
+        <!-- Participant split selector -->
+        <div v-if="event.participants.length > 0" class="field">
+          <label>Quién participa en este gasto</label>
+          <div class="split-toggle">
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: bulkSplitMode === 'all' }"
+              @click="switchBulkSplitMode('all')"
+            >
+              Todos
+            </button>
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: bulkSplitMode === 'custom' }"
+              @click="switchBulkSplitMode('custom')"
+            >
+              Solo algunos
+            </button>
+          </div>
+          <div v-if="bulkSplitMode === 'custom'" class="split-chips">
+            <button
+              v-for="p in event.participants"
+              :key="p.id"
+              type="button"
+              class="split-chip"
+              :class="{ active: bulkSplitIds.includes(p.id) }"
+              @click="bulkSplitIds = toggleId(bulkSplitIds, p.id)"
+            >
+              {{ p.name }}
+            </button>
+          </div>
+        </div>
+
         <div v-if="parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
           {{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }} entre
           {{ selectedItems.length }} artículos
@@ -486,7 +576,13 @@ function deleteFromModal() {
 
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" @click="showBulkModal = false">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar</button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="bulkSplitMode === 'custom' && bulkSplitIds.length === 0"
+          >
+            Guardar
+          </button>
         </div>
       </form>
     </div>
@@ -521,6 +617,41 @@ function deleteFromModal() {
                 {{ p.name }}
               </option>
             </select>
+          </div>
+        </div>
+
+        <!-- Participant split selector -->
+        <div v-if="event.participants.length > 0" class="field">
+          <label>Quién participa en este gasto</label>
+          <div class="split-toggle">
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: formSplitMode === 'all' }"
+              @click="switchFormSplitMode('all')"
+            >
+              Todos
+            </button>
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: formSplitMode === 'custom' }"
+              @click="switchFormSplitMode('custom')"
+            >
+              Solo algunos
+            </button>
+          </div>
+          <div v-if="formSplitMode === 'custom'" class="split-chips">
+            <button
+              v-for="p in event.participants"
+              :key="p.id"
+              type="button"
+              class="split-chip"
+              :class="{ active: formSplitIds.includes(p.id) }"
+              @click="formSplitIds = toggleId(formSplitIds, p.id)"
+            >
+              {{ p.name }}
+            </button>
           </div>
         </div>
 
@@ -571,7 +702,13 @@ function deleteFromModal() {
           </button>
           <div style="display: flex; gap: 8px; margin-left: auto">
             <button type="button" class="btn btn-secondary" @click="closeModal">Cancelar</button>
-            <button type="submit" class="btn btn-primary">Guardar</button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="formSplitMode === 'custom' && formSplitIds.length === 0"
+            >
+              Guardar
+            </button>
           </div>
         </div>
       </form>

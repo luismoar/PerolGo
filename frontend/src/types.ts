@@ -19,6 +19,7 @@ export interface ListItem {
   amount_cents: number
   purchase_group_id?: string | null
   purchase_group_label?: string | null
+  split_between_ids?: number[] | null
   created_at: string
 }
 

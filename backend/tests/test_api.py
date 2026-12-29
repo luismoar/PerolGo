@@ -171,3 +171,41 @@ def test_bulk_purchase_splits_total_exactly(client: TestClient):
     assert uncheck.status_code == 200
     assert uncheck.json()["purchase_group_id"] is None
     assert uncheck.json()["purchase_group_label"] is None
+
+
+def test_item_partial_participant_split(client: TestClient):
+    create_res = client.post(
+        "/api/events",
+        json={"name": "Picnic", "participants": ["Juan", "Pilar", "Marta", "Carlos"]},
+    )
+    assert create_res.status_code == 201
+    event = create_res.json()
+    eid = event["id"]
+    by_name = {p["name"]: p["id"] for p in event["participants"]}
+
+    # Beer 20€ paid by Juan, split only between Juan and Carlos
+    beer = client.post(
+        f"/api/events/{eid}/items",
+        json={
+            "title": "Cerveza",
+            "category": "Bebida",
+            "purchased": True,
+            "paid_by_id": by_name["Juan"],
+            "amount_cents": 2000,
+            "split_between_ids": [by_name["Juan"], by_name["Carlos"]],
+        },
+    )
+    assert beer.status_code == 201
+    assert beer.json()["split_between_ids"] == sorted([by_name["Juan"], by_name["Carlos"]])
+
+    settlement = client.get(f"/api/events/{eid}/settlement").json()
+    bal = {b["name"]: b for b in settlement["balances"]}
+    assert bal["Juan"]["share_cents"] == 1000
+    assert bal["Carlos"]["share_cents"] == 1000
+    assert bal["Pilar"]["share_cents"] == 0
+    assert bal["Marta"]["share_cents"] == 0
+
+    # Removing Carlos cleans him from split_between_ids
+    client.delete(f"/api/events/{eid}/participants/{by_name['Carlos']}")
+    detail = client.get(f"/api/events/{eid}").json()
+    assert detail["items"][0]["split_between_ids"] == [by_name["Juan"]]

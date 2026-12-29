@@ -35,6 +35,7 @@ class ListItemCreate(BaseModel):
     purchased: bool = False
     paid_by_id: int | None = None
     amount_cents: int = Field(default=0, ge=0)
+    split_between_ids: list[int] | None = None
 
     @field_validator("title")
     @classmethod
@@ -54,6 +55,7 @@ class ListItemUpdate(BaseModel):
     purchased: bool | None = None
     paid_by_id: int | None = None
     amount_cents: int | None = Field(default=None, ge=0)
+    split_between_ids: list[int] | None = None
 
     @field_validator("title")
     @classmethod
@@ -81,6 +83,7 @@ class ListItemRead(BaseModel):
     amount_cents: int
     purchase_group_id: str | None = None
     purchase_group_label: str | None = None
+    split_between_ids: list[int] | None = None
     created_at: datetime
 
 
@@ -89,6 +92,7 @@ class BulkPurchaseCreate(BaseModel):
     paid_by_id: int | None = None
     amount_cents: int = Field(ge=0)
     group_label: str = Field(default="", max_length=60)
+    split_between_ids: list[int] | None = None
 
 
 class EventCreate(BaseModel):

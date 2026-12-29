@@ -70,6 +70,7 @@ class ListItem(SQLModel, table=True):
     amount_cents: int = Field(default=0, ge=0)
     purchase_group_id: str | None = Field(default=None, max_length=24)
     purchase_group_label: str | None = Field(default=None, max_length=60)
+    split_between_json: str | None = Field(default=None, max_length=1000)
     created_at: datetime = Field(default_factory=utc_now)
 
     event: Event | None = Relationship(back_populates="items")

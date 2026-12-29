@@ -103,10 +103,12 @@ function copySummary() {
               <span class="avatar avatar-sm" :style="{ background: b.color }">
                 {{ getInitials(b.name) }}
               </span>
-              <span>{{ b.name }}</span>
-              <small style="color: var(--text-soft); font-weight: 400">
-                pagó {{ formatCurrency(b.paid_cents, settlement.currency) }}
-              </small>
+              <div style="display: flex; flex-direction: column; line-height: 1.25">
+                <span>{{ b.name }}</span>
+                <small style="color: var(--text-soft); font-weight: 400; font-size: 0.78rem">
+                  pagó {{ formatCurrency(b.paid_cents, settlement.currency) }} · parte {{ formatCurrency(b.share_cents, settlement.currency) }}
+                </small>
+              </div>
             </div>
             <span
               class="pill"

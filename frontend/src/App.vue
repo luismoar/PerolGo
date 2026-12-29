@@ -205,6 +205,7 @@ async function handleUpdateItem(
     purchased?: boolean
     paid_by_id?: number | null
     amount_cents?: number
+    split_between_ids?: number[] | null
   },
 ) {
   if (!activeEvent.value) return
@@ -233,6 +234,7 @@ async function handleBulkPurchase(payload: {
   paid_by_id: number | null
   amount_cents: number
   group_label?: string
+  split_between_ids?: number[] | null
 }) {
   if (!activeEvent.value) return
   try {

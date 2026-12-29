@@ -129,21 +129,42 @@ def _settle_exact(entries: list[tuple[ParticipantInfo, int]]) -> list[TransferRe
 
 def compute_settlement(
     participants: list[ParticipantInfo],
-    expenses: list[tuple[int | None, int]],
+    expenses: list[tuple[int | None, int] | tuple[int | None, int, list[int] | None]],
 ) -> SettlementResult:
     ordered = sorted(participants, key=lambda p: p.id)
     participant_ids = {p.id for p in ordered}
+    ordered_ids = [p.id for p in ordered]
 
     paid_by_id: dict[int, int] = {p.id: 0 for p in ordered}
+    share_by_id: dict[int, int] = {p.id: 0 for p in ordered}
     unassigned_expense_cents = 0
     total_cents = 0
 
-    for payer_id, amount_cents in expenses:
+    for expense in expenses:
+        if len(expense) == 3:
+            payer_id, amount_cents, raw_split_ids = expense
+        else:
+            payer_id, amount_cents = expense
+            raw_split_ids = None
+
         if amount_cents <= 0:
             continue
         if payer_id is not None and payer_id in participant_ids:
             paid_by_id[payer_id] += amount_cents
             total_cents += amount_cents
+
+            if raw_split_ids:
+                valid_set = {pid for pid in raw_split_ids if pid in participant_ids}
+                beneficiaries = [pid for pid in ordered_ids if pid in valid_set] if valid_set else ordered_ids
+            else:
+                beneficiaries = ordered_ids
+
+            if beneficiaries:
+                b_count = len(beneficiaries)
+                b_base = amount_cents // b_count
+                b_rem = amount_cents % b_count
+                for idx, bid in enumerate(beneficiaries):
+                    share_by_id[bid] += b_base + (1 if idx < b_rem else 0)
         else:
             unassigned_expense_cents += amount_cents
 
@@ -159,15 +180,13 @@ def compute_settlement(
             transfers=[],
         )
 
-    base_share = total_cents // count
-    remainder = total_cents % count
     average_share_cents = round(total_cents / count)
 
     balances: list[BalanceResult] = []
     nonzero_entries: list[tuple[ParticipantInfo, int]] = []
 
-    for index, info in enumerate(ordered):
-        share_cents = base_share + (1 if index < remainder else 0)
+    for info in ordered:
+        share_cents = share_by_id[info.id]
         paid = paid_by_id[info.id]
         net = paid - share_cents
         balances.append(

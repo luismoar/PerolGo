@@ -266,6 +266,22 @@ def _validate_participant(event_doc: dict[str, Any], participant_id: int | None)
         )
 
 
+def _validate_split_ids(
+    event_doc: dict[str, Any],
+    split_between_ids: list[int] | None,
+) -> list[int] | None:
+    if not split_between_ids:
+        return None
+    unique = sorted({int(x) for x in split_between_ids})
+    valid = {p["id"] for p in event_doc["participants"]}
+    if not all(pid in valid for pid in unique):
+        raise HTTPException(
+            status_code=400,
+            detail="Uno o más participantes del reparto no pertenecen a este evento.",
+        )
+    return unique
+
+
 def _to_event_detail(event_doc: dict[str, Any]) -> EventDetail:
     participants = sorted(event_doc["participants"], key=lambda p: p["id"])
     items = sorted(event_doc["items"], key=lambda i: (i["purchased"], i["id"]))
@@ -460,6 +476,10 @@ def remove_participant(event_id: int, participant_id: int) -> Response:
                 item["assigned_to_id"] = None
             if item["paid_by_id"] == participant_id:
                 item["paid_by_id"] = None
+            split_ids = item.get("split_between_ids")
+            if isinstance(split_ids, list) and participant_id in split_ids:
+                remaining = [pid for pid in split_ids if pid != participant_id]
+                item["split_between_ids"] = remaining or None
         _save_event_doc(ev)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -475,6 +495,7 @@ def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
         ev = _get_event_doc(event_id)
         _validate_participant(ev, payload.assigned_to_id)
         _validate_participant(ev, payload.paid_by_id)
+        split_ids = _validate_split_ids(ev, payload.split_between_ids)
         paid_by_id = payload.paid_by_id
         if payload.purchased and paid_by_id is None:
             paid_by_id = payload.assigned_to_id
@@ -491,6 +512,7 @@ def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
             "purchased": payload.purchased,
             "paid_by_id": paid_by_id,
             "amount_cents": payload.amount_cents,
+            "split_between_ids": split_ids,
             "created_at": _utc_iso(),
         }
         ev["items"].append(item)
@@ -512,6 +534,8 @@ def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListIte
         if "paid_by_id" in data:
             _validate_participant(ev, data["paid_by_id"])
             item["paid_by_id"] = data["paid_by_id"]
+        if "split_between_ids" in data:
+            item["split_between_ids"] = _validate_split_ids(ev, data["split_between_ids"])
         if "title" in data and data["title"] is not None:
             item["title"] = data["title"]
         if "category" in data and data["category"] is not None:
@@ -538,6 +562,7 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
     with _lock:
         ev = _get_event_doc(event_id)
         _validate_participant(ev, payload.paid_by_id)
+        split_ids = _validate_split_ids(ev, payload.split_between_ids)
 
         unique_ids = list(dict.fromkeys(payload.item_ids))
         matched = [i for i in ev["items"] if i["id"] in unique_ids]
@@ -560,6 +585,7 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
             item["amount_cents"] = base_cents + (1 if idx < remainder else 0)
             item["purchase_group_id"] = group_id
             item["purchase_group_label"] = label
+            item["split_between_ids"] = split_ids
 
         _save_event_doc(ev)
         return [ListItemRead.model_validate(i) for i in matched]
@@ -588,7 +614,10 @@ def get_settlement(event_id: int) -> SettlementResponse:
 
     result = compute_settlement(
         participants=[ParticipantInfo(id=p["id"], name=p["name"], color=p["color"]) for p in participants],
-        expenses=[(item["paid_by_id"], item["amount_cents"]) for item in items],
+        expenses=[
+            (item["paid_by_id"], item["amount_cents"], item.get("split_between_ids"))
+            for item in items
+        ],
     )
     return SettlementResponse(
         event_id=ev["id"],

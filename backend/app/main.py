@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -84,6 +85,64 @@ def _validate_participant_in_event(
         )
 
 
+def _parse_split_ids(raw: str | None) -> list[int] | None:
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list) and data:
+            return [int(x) for x in data]
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def _dump_split_ids(ids: list[int] | None) -> str | None:
+    if not ids:
+        return None
+    unique = sorted({int(x) for x in ids})
+    return json.dumps(unique) if unique else None
+
+
+def _validate_split_ids(
+    session: Session,
+    event_id: int,
+    split_between_ids: list[int] | None,
+) -> str | None:
+    if not split_between_ids:
+        return None
+    unique = sorted({int(x) for x in split_between_ids})
+    valid = {
+        p.id
+        for p in session.exec(select(Participant).where(Participant.event_id == event_id)).all()
+    }
+    if not all(pid in valid for pid in unique):
+        raise HTTPException(
+            status_code=400,
+            detail="Uno o más participantes del reparto no pertenecen a este evento.",
+        )
+    return json.dumps(unique)
+
+
+def _item_to_read(item: ListItem) -> ListItemRead:
+    return ListItemRead(
+        id=item.id,
+        event_id=item.event_id,
+        title=item.title,
+        category=item.category,
+        quantity=item.quantity,
+        notes=item.notes,
+        assigned_to_id=item.assigned_to_id,
+        purchased=item.purchased,
+        paid_by_id=item.paid_by_id,
+        amount_cents=item.amount_cents,
+        purchase_group_id=item.purchase_group_id,
+        purchase_group_label=item.purchase_group_label,
+        split_between_ids=_parse_split_ids(item.split_between_json),
+        created_at=item.created_at,
+    )
+
+
 def _build_event_detail(session: Session, event: Event) -> EventDetail:
     participants = session.exec(
         select(Participant).where(Participant.event_id == event.id).order_by(Participant.id)
@@ -99,7 +158,7 @@ def _build_event_detail(session: Session, event: Event) -> EventDetail:
         share_code=event.share_code,
         created_at=event.created_at,
         participants=[ParticipantRead.model_validate(p) for p in participants],
-        items=[ListItemRead.model_validate(item) for item in items],
+        items=[_item_to_read(item) for item in items],
     )
 
 
@@ -274,6 +333,11 @@ def remove_participant(
         if item.paid_by_id == participant_id:
             item.paid_by_id = None
             changed = True
+        split_ids = _parse_split_ids(item.split_between_json)
+        if split_ids and participant_id in split_ids:
+            remaining = [pid for pid in split_ids if pid != participant_id]
+            item.split_between_json = _dump_split_ids(remaining)
+            changed = True
         if changed:
             session.add(item)
 
@@ -295,6 +359,7 @@ def add_item(
     _get_event_or_404(session, event_id)
     _validate_participant_in_event(session, event_id, payload.assigned_to_id)
     _validate_participant_in_event(session, event_id, payload.paid_by_id)
+    split_json = _validate_split_ids(session, event_id, payload.split_between_ids)
 
     paid_by_id = payload.paid_by_id
     if payload.purchased and paid_by_id is None:
@@ -309,12 +374,13 @@ def add_item(
         assigned_to_id=payload.assigned_to_id,
         purchased=payload.purchased,
         paid_by_id=paid_by_id,
-        amount_cents=payload.amount_cents if payload.purchased else payload.amount_cents,
+        amount_cents=payload.amount_cents,
+        split_between_json=split_json,
     )
     session.add(item)
     session.commit()
     session.refresh(item)
-    return ListItemRead.model_validate(item)
+    return _item_to_read(item)
 
 
 @app.patch("/api/events/{event_id}/items/{item_id}", response_model=ListItemRead)
@@ -336,6 +402,8 @@ def update_item(
     if "paid_by_id" in data:
         _validate_participant_in_event(session, event_id, data["paid_by_id"])
         item.paid_by_id = data["paid_by_id"]
+    if "split_between_ids" in data:
+        item.split_between_json = _validate_split_ids(session, event_id, data["split_between_ids"])
     if "title" in data and data["title"] is not None:
         item.title = data["title"]
     if "category" in data and data["category"] is not None:
@@ -357,7 +425,7 @@ def update_item(
     session.add(item)
     session.commit()
     session.refresh(item)
-    return ListItemRead.model_validate(item)
+    return _item_to_read(item)
 
 
 @app.post("/api/events/{event_id}/items/bulk-purchase", response_model=list[ListItemRead])
@@ -368,6 +436,7 @@ def bulk_purchase_items(
 ) -> list[ListItemRead]:
     _get_event_or_404(session, event_id)
     _validate_participant_in_event(session, event_id, payload.paid_by_id)
+    split_json = _validate_split_ids(session, event_id, payload.split_between_ids)
 
     unique_ids = list(dict.fromkeys(payload.item_ids))
     items = session.exec(
@@ -392,12 +461,13 @@ def bulk_purchase_items(
         item.amount_cents = base_cents + (1 if idx < remainder else 0)
         item.purchase_group_id = group_id
         item.purchase_group_label = label
+        item.split_between_json = split_json
         session.add(item)
 
     session.commit()
     for item in items:
         session.refresh(item)
-    return [ListItemRead.model_validate(item) for item in items]
+    return [_item_to_read(item) for item in items]
 
 
 @app.delete(
@@ -433,7 +503,10 @@ def get_settlement(
 
     result = compute_settlement(
         participants=[ParticipantInfo(id=p.id, name=p.name, color=p.color) for p in participants],
-        expenses=[(item.paid_by_id, item.amount_cents) for item in items],
+        expenses=[
+            (item.paid_by_id, item.amount_cents, _parse_split_ids(item.split_between_json))
+            for item in items
+        ],
     )
 
     return SettlementResponse(
