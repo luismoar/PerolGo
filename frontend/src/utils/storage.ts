@@ -68,3 +68,22 @@ export function buildEventShareUrl(shareCode: string, origin?: string): string {
   const normalized = normalizeCode(shareCode)
   return `${base}/?code=${encodeURIComponent(normalized)}`
 }
+
+const ONBOARDING_KEY = 'perolgo_onboarding_seen'
+
+export function hasSeenOnboarding(storage: Storage | null = getStorage()): boolean {
+  if (!storage) return true
+  try {
+    return storage.getItem(ONBOARDING_KEY) === '1'
+  } catch {
+    return true
+  }
+}
+
+export function markOnboardingSeen(storage: Storage | null = getStorage()): void {
+  try {
+    storage?.setItem(ONBOARDING_KEY, '1')
+  } catch {
+    // Ignore quota/security errors
+  }
+}

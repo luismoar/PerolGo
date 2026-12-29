@@ -4,13 +4,16 @@ import { api } from './api'
 import ConfirmModal from './components/ConfirmModal.vue'
 import GroupTab from './components/GroupTab.vue'
 import ListTab from './components/ListTab.vue'
+import OnboardingModal from './components/OnboardingModal.vue'
 import SettlementTab from './components/SettlementTab.vue'
 import type { EventDetail, EventSummary, SettlementResponse } from './types'
 import { formatCurrency } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
+  hasSeenOnboarding,
   loadSavedCodes,
+  markOnboardingSeen,
   removeSavedCode,
   saveCode,
 } from './utils/storage'
@@ -36,6 +39,28 @@ const codeInput = ref('')
 
 // Remove event card confirmation
 const pendingForget = ref<{ code: string; name: string } | null>(null)
+
+// First-visit onboarding & PWA install prompt
+const showOnboarding = ref(false)
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+const deferredInstallPrompt = ref<InstallPromptEvent | null>(null)
+
+function closeOnboarding() {
+  markOnboardingSeen()
+  showOnboarding.value = false
+}
+
+async function triggerInstall() {
+  if (!deferredInstallPrompt.value) return
+  await deferredInstallPrompt.value.prompt()
+  await deferredInstallPrompt.value.userChoice
+  deferredInstallPrompt.value = null
+}
+
+function handleBeforeInstallPrompt(event: Event) {
+  event.preventDefault()
+  deferredInstallPrompt.value = event as InstallPromptEvent
+}
 
 // Toast
 const toastMessage = ref('')
@@ -391,6 +416,7 @@ function handleVisibilityChange() {
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
   const params = new URLSearchParams(window.location.search)
   const urlCode = params.get('code')
   if (urlCode) {
@@ -400,10 +426,14 @@ onMounted(async () => {
     if (opened) return
   }
   await loadEvents()
+  if (!hasSeenOnboarding()) {
+    showOnboarding.value = true
+  }
 })
 
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
 })
 </script>
 
@@ -460,6 +490,14 @@ onUnmounted(() => {
               Entrar con código
             </button>
           </div>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            style="margin-top: 12px"
+            @click="showOnboarding = true"
+          >
+            Cómo funciona
+          </button>
         </div>
 
         <template v-else>
@@ -688,6 +726,14 @@ onUnmounted(() => {
       :danger="true"
       @cancel="pendingForget = null"
       @confirm="confirmForgetEvent"
+    />
+
+    <!-- First-visit Onboarding Modal -->
+    <OnboardingModal
+      :open="showOnboarding"
+      :can-install-prompt="deferredInstallPrompt !== null"
+      @close="closeOnboarding"
+      @install="triggerInstall"
     />
 
     <!-- Toast -->

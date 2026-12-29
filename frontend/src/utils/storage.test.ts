@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { buildEventShareUrl, loadSavedCodes, removeSavedCode, saveCode } from './storage'
+import {
+  buildEventShareUrl,
+  hasSeenOnboarding,
+  loadSavedCodes,
+  markOnboardingSeen,
+  removeSavedCode,
+  saveCode,
+} from './storage'
 
 function createMemoryStorage(): Storage {
   const data = new Map<string, string>()
@@ -37,5 +44,12 @@ describe('storage utilities', () => {
     expect(buildEventShareUrl('elpy3h', 'https://perolgo.cloud.run')).toBe(
       'https://perolgo.cloud.run/?code=ELPY3H',
     )
+  })
+
+  it('tracks whether onboarding has been seen', () => {
+    const store = createMemoryStorage()
+    expect(hasSeenOnboarding(store)).toBe(false)
+    markOnboardingSeen(store)
+    expect(hasSeenOnboarding(store)).toBe(true)
   })
 })
