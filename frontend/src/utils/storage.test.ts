@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { buildEventShareUrl, loadSavedCodes, removeSavedCode, saveCode } from './storage'
+
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>()
+  return {
+    get length() {
+      return data.size
+    },
+    clear: () => data.clear(),
+    getItem: (key: string) => data.get(key) ?? null,
+    key: (index: number) => Array.from(data.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      data.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      data.set(key, value)
+    },
+  }
+}
+
+describe('storage utilities', () => {
+  it('saves, normalizes, deduplicates, and removes share codes', () => {
+    const store = createMemoryStorage()
+    expect(loadSavedCodes(store)).toEqual([])
+
+    saveCode(' ab12cd ', store)
+    saveCode('elpy3h', store)
+    saveCode('AB12CD', store)
+    expect(loadSavedCodes(store)).toEqual(['AB12CD', 'ELPY3H'])
+
+    removeSavedCode('elpy3h', store)
+    expect(loadSavedCodes(store)).toEqual(['AB12CD'])
+  })
+
+  it('builds a direct shareable link with ?code=', () => {
+    expect(buildEventShareUrl('elpy3h', 'https://perolgo.cloud.run')).toBe(
+      'https://perolgo.cloud.run/?code=ELPY3H',
+    )
+  })
+})

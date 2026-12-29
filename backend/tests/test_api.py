@@ -108,10 +108,17 @@ def test_full_event_list_and_settlement_flow(client: TestClient):
     del_item = client.delete(f"/api/events/{event_id}/items/{item2_id}")
     assert del_item.status_code == 204
 
-    # Check event summary reflects removal
-    events_res = client.get("/api/events")
+    # Check event lookup strictly filters by share code
+    events_res = client.post("/api/events/lookup", json={"codes": [event["share_code"]]})
     assert events_res.status_code == 200
     assert events_res.json()[0]["total_cents"] == 10000
+
+    # Empty or unknown codes return no events
+    assert client.post("/api/events/lookup", json={"codes": []}).json() == []
+    assert client.post("/api/events/lookup", json={"codes": ["NOEXISTE"]}).json() == []
+
+    # Public listing endpoint is closed
+    assert client.get("/api/events").status_code in (404, 405)
 
     # Delete event
     del_event = client.delete(f"/api/events/{event_id}")

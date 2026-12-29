@@ -35,8 +35,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  listEvents(): Promise<EventSummary[]> {
-    return request<EventSummary[]>('/api/events')
+  lookupEvents(codes: string[]): Promise<EventSummary[]> {
+    return request<EventSummary[]>('/api/events/lookup', {
+      method: 'POST',
+      body: JSON.stringify({ codes }),
+    })
   },
   getEvent(eventId: number): Promise<EventDetail> {
     return request<EventDetail>(`/api/events/${eventId}`)

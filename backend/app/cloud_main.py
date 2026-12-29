@@ -16,6 +16,7 @@ from .schemas import (
     BulkPurchaseCreate,
     EventCreate,
     EventDetail,
+    EventLookupRequest,
     EventSummary,
     EventUpdate,
     ListItemCreate,
@@ -303,11 +304,15 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "perolgo-api", "storage": storage}
 
 
-@app.get("/api/events", response_model=list[EventSummary])
-def list_events() -> list[EventSummary]:
+@app.post("/api/events/lookup", response_model=list[EventSummary])
+def lookup_events(payload: EventLookupRequest) -> list[EventSummary]:
+    normalized = {code.strip().upper() for code in payload.codes if code and code.strip()}
+    if not normalized:
+        return []
     with _lock:
         _, events = _get_meta_and_events()
-        events_sorted = sorted(events, key=lambda e: (e["created_at"], e["id"]), reverse=True)
+        matched = [ev for ev in events if ev["share_code"].upper() in normalized]
+        events_sorted = sorted(matched, key=lambda e: (e["created_at"], e["id"]), reverse=True)
         summaries: list[EventSummary] = []
         for ev in events_sorted:
             items = ev.get("items", [])

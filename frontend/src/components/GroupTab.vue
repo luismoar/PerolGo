@@ -47,6 +47,11 @@ function copyShareCode() {
   emit('copyText', props.event.share_code, 'Código copiado al portapapeles')
 }
 
+function copyShareLink() {
+  const url = `${window.location.origin}/?code=${encodeURIComponent(props.event.share_code)}`
+  emit('copyText', url, 'Enlace directo copiado para WhatsApp')
+}
+
 function confirmDelete() {
   if (window.confirm(`¿Eliminar "${props.event.name}" junto con su lista y sus gastos?`)) {
     emit('deleteEvent')
@@ -101,13 +106,18 @@ function confirmDelete() {
       <section class="card section-card">
         <h2 class="section-title">Compartir evento</h2>
         <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-muted)">
-          Cualquier persona con este código puede abrir la lista.
+          Solo las personas con este código o enlace pueden ver y editar la lista.
         </p>
         <div class="share-box">
           <span class="share-code">{{ event.share_code }}</span>
-          <button type="button" class="btn btn-secondary btn-sm" @click="copyShareCode">
-            Copiar código
-          </button>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap">
+            <button type="button" class="btn btn-secondary btn-sm" @click="copyShareCode">
+              Copiar código
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" @click="copyShareLink">
+              Copiar enlace
+            </button>
+          </div>
         </div>
       </section>
 

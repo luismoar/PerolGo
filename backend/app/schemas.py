@@ -122,6 +122,10 @@ class EventUpdate(BaseModel):
         return cleaned
 
 
+class EventLookupRequest(BaseModel):
+    codes: list[str] = Field(default_factory=list, max_length=100)
+
+
 class EventSummary(BaseModel):
     id: int
     name: str

@@ -6,6 +6,12 @@ import ListTab from './components/ListTab.vue'
 import SettlementTab from './components/SettlementTab.vue'
 import type { EventDetail, EventSummary, SettlementResponse } from './types'
 import { formatCurrency } from './utils/format'
+import {
+  buildEventShareUrl,
+  loadSavedCodes,
+  removeSavedCode,
+  saveCode,
+} from './utils/storage'
 
 const events = ref<EventSummary[]>([])
 const activeEvent = ref<EventDetail | null>(null)
@@ -57,9 +63,15 @@ async function loadEvents() {
   loading.value = true
   errorMessage.value = ''
   try {
-    events.value = await api.listEvents()
+    const savedCodes = loadSavedCodes()
+    if (savedCodes.length === 0) {
+      events.value = []
+      return
+    }
+    const found = await api.lookupEvents(savedCodes)
+    events.value = found
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : 'No se pudieron cargar los eventos.'
+    errorMessage.value = err instanceof Error ? err.message : 'No se pudieron cargar tus eventos.'
   } finally {
     loading.value = false
   }
@@ -73,6 +85,7 @@ async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' =
       api.getEvent(eventId),
       api.getSettlement(eventId),
     ])
+    saveCode(detail.share_code)
     activeEvent.value = detail
     settlement.value = settled
     activeTab.value = tab
@@ -95,6 +108,12 @@ async function goHome() {
   activeEvent.value = null
   settlement.value = null
   await loadEvents()
+}
+
+function forgetEvent(shareCode: string) {
+  removeSavedCode(shareCode)
+  events.value = events.value.filter((ev) => ev.share_code !== shareCode)
+  notify('Evento quitado de tu lista')
 }
 
 function addDraftParticipant() {
@@ -126,28 +145,40 @@ async function handleCreateEvent() {
       description: createDesc.value.trim(),
       participants: createParticipants.value,
     })
+    saveCode(created.share_code)
     showCreateModal.value = false
     createName.value = ''
     createDesc.value = ''
     createParticipants.value = []
     createParticipantInput.value = ''
-    notify('Evento creado')
+    notify('Evento creado y guardado en tu navegador')
     await openEvent(created.id, 'list')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo crear el evento.', true)
   }
 }
 
-async function handleOpenByCode() {
-  const code = codeInput.value.trim()
-  if (!code) return
+async function openByCode(rawCode: string, silentError = false): Promise<boolean> {
+  const code = rawCode.trim().toUpperCase()
+  if (!code) return false
   try {
     const detail = await api.getEventByCode(code)
+    saveCode(detail.share_code)
+    await openEvent(detail.id, 'list')
+    return true
+  } catch (err) {
+    if (!silentError) {
+      notify(err instanceof Error ? err.message : 'Código no encontrado.', true)
+    }
+    return false
+  }
+}
+
+async function handleOpenByCode() {
+  const opened = await openByCode(codeInput.value)
+  if (opened) {
     showCodeModal.value = false
     codeInput.value = ''
-    await openEvent(detail.id, 'list')
-  } catch (err) {
-    notify(err instanceof Error ? err.message : 'Código no encontrado.', true)
   }
 }
 
@@ -252,8 +283,10 @@ async function handleUpdateEvent(payload: { name: string; description: string })
 
 async function handleDeleteEvent() {
   if (!activeEvent.value) return
+  const code = activeEvent.value.share_code
   try {
     await api.deleteEvent(activeEvent.value.id)
+    removeSavedCode(code)
     notify('Evento eliminado')
     await goHome()
   } catch (err) {
@@ -266,7 +299,17 @@ function progressPercent(ev: EventSummary): number {
   return Math.round((ev.purchased_count / ev.item_count) * 100)
 }
 
-onMounted(loadEvents)
+onMounted(async () => {
+  const params = new URLSearchParams(window.location.search)
+  const urlCode = params.get('code')
+  if (urlCode) {
+    const cleanUrl = `${window.location.pathname}${window.location.hash}`
+    window.history.replaceState({}, '', cleanUrl)
+    const opened = await openByCode(urlCode)
+    if (opened) return
+  }
+  await loadEvents()
+})
 </script>
 
 <template>
@@ -343,20 +386,29 @@ onMounted(loadEvents)
         </div>
 
         <div v-else-if="events.length === 0" class="card empty-state">
-          <h3>Aún no tienes ningún perol</h3>
-          <p style="margin-bottom: 16px">Crea tu primer evento para empezar una lista compartida.</p>
-          <button type="button" class="btn btn-primary" @click="showCreateModal = true">
-            + Nuevo perol
-          </button>
+          <h3>Tus eventos aparecerán aquí</h3>
+          <p style="margin-bottom: 18px">
+            Solo ves los eventos cuyo código has introducido en este navegador. Crea un perol nuevo o abre uno con el código que te han pasado.
+          </p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap">
+            <button type="button" class="btn btn-primary" @click="showCreateModal = true">
+              + Nuevo perol
+            </button>
+            <button type="button" class="btn btn-secondary" @click="showCodeModal = true">
+              Tengo un código
+            </button>
+          </div>
         </div>
 
         <section v-else class="event-grid">
-          <button
+          <div
             v-for="ev in events"
             :key="ev.id"
-            type="button"
             class="card event-card"
+            role="button"
+            tabindex="0"
             @click="openEvent(ev.id, 'list')"
+            @keydown.enter="openEvent(ev.id, 'list')"
           >
             <div class="event-card-top">
               <div>
@@ -376,11 +428,22 @@ onMounted(loadEvents)
               </div>
             </div>
 
-            <div class="event-card-meta">
-              <span class="pill pill-primary">{{ ev.participant_count }} personas</span>
-              <span class="pill">Código {{ ev.share_code }}</span>
+            <div class="event-card-meta" style="justify-content: space-between">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                <span class="pill pill-primary">{{ ev.participant_count }} personas</span>
+                <span class="pill">Código {{ ev.share_code }}</span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                style="padding: 4px 8px; font-size: 0.78rem"
+                :aria-label="`Quitar ${ev.name} de mi lista`"
+                @click.stop="forgetEvent(ev.share_code)"
+              >
+                Quitar
+              </button>
             </div>
-          </button>
+          </div>
         </section>
       </template>
 
@@ -405,9 +468,9 @@ onMounted(loadEvents)
             <button
               type="button"
               class="btn btn-secondary btn-sm"
-              @click="copyText(activeEvent.share_code, 'Código copiado')"
+              @click="copyText(buildEventShareUrl(activeEvent.share_code), 'Enlace copiado para compartir')"
             >
-              Compartir código
+              Compartir enlace
             </button>
             <button
               v-if="activeTab !== 'settlement'"
