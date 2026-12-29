@@ -11,6 +11,8 @@ import {
   parseEuroToCents,
   type ExpenseListEntry,
 } from '../utils/format'
+import { buildWhatsAppUrl } from '../utils/share'
+import { buildEventShareUrl } from '../utils/storage'
 import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
@@ -139,6 +141,22 @@ function shareSummary() {
     title: `Cuadre — ${props.event.name}`,
     text: buildShareSummary(props.event.name, props.settlement),
   })
+}
+
+function settledWhatsAppUrl(p: SettlementPayment): string {
+  const url = buildEventShareUrl(props.event.share_code)
+  const amount = formatCurrency(p.amount_cents, props.settlement?.currency ?? props.event.currency)
+  return buildWhatsAppUrl(
+    `✅ ${p.from_name} ya ha saldado ${amount} con ${p.to_name} en «${props.event.name}».\n${url}\nCódigo: ${props.event.share_code}`,
+  )
+}
+
+function expenseWhatsAppUrl(exp: ExpenseListEntry): string {
+  const url = buildEventShareUrl(props.event.share_code)
+  const amount = formatCurrency(exp.amount_cents, props.settlement?.currency ?? props.event.currency)
+  return buildWhatsAppUrl(
+    `🧾 ${exp.payer_name} ha añadido «${exp.label}» (${amount}) en «${props.event.name}».\n${url}\nCódigo: ${props.event.share_code}`,
+  )
 }
 
 function handleSettle(t: TransferInstruction) {
@@ -402,6 +420,18 @@ function submitDirectExpense() {
                     <span class="transfer-amount" style="color: var(--text-muted)">
                       {{ formatCurrency(p.amount_cents, settlement.currency) }}
                     </span>
+                    <a
+                      :href="settledWhatsAppUrl(p)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn-whatsapp-icon"
+                      title="Avisar por WhatsApp"
+                      :aria-label="`Avisar por WhatsApp del pago de ${p.from_name} a ${p.to_name}`"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                      </svg>
+                    </a>
                     <button
                       type="button"
                       class="btn btn-ghost btn-sm"
@@ -555,7 +585,22 @@ function submitDirectExpense() {
                       >
                         ▾
                       </span>
-                      <span v-else class="expense-edit-hint" aria-hidden="true">›</span>
+                      <template v-else>
+                        <a
+                          :href="expenseWhatsAppUrl(exp)"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="btn-whatsapp-icon"
+                          title="Avisar por WhatsApp"
+                          :aria-label="`Avisar por WhatsApp del gasto ${exp.label}`"
+                          @click.stop
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                          </svg>
+                        </a>
+                        <span class="expense-edit-hint" aria-hidden="true">›</span>
+                      </template>
                     </div>
                   </button>
 
@@ -573,6 +618,14 @@ function submitDirectExpense() {
                           </li>
                         </ul>
                         <div class="ticket-actions">
+                          <a
+                            :href="expenseWhatsAppUrl(exp)"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="btn btn-whatsapp btn-sm"
+                          >
+                            Avisar
+                          </a>
                           <button
                             type="button"
                             class="btn btn-secondary btn-sm"

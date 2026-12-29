@@ -2000,9 +2000,42 @@ body:has(.modal-backdrop) {
 
 .ticket-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.btn-whatsapp {
+  background: #e9f6ee;
+  color: #1f6b43;
+  border: 1px solid #b9dfc8;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-whatsapp:hover {
+  background: #d8efe1;
+}
+
+.btn-whatsapp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #e9f6ee;
+  color: #1f6b43;
+  border: 1px solid #b9dfc8;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.btn-whatsapp-icon:hover {
+  background: #d8efe1;
 }
 
 

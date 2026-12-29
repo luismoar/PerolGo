@@ -30,3 +30,7 @@ export async function shareOrCopy(options: {
   }
   return 'manual'
 }
+
+export function buildWhatsAppUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`
+}
