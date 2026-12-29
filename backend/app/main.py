@@ -1,8 +1,11 @@
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
 from .database import create_db_and_tables, engine, get_session
@@ -409,3 +412,20 @@ def get_settlement(
             for t in result.transfers
         ],
     )
+
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if STATIC_DIR.is_dir():
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Ruta no encontrada.")
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(STATIC_DIR.resolve())):
+            return FileResponse(candidate)
+        return FileResponse(STATIC_DIR / "index.html")
+

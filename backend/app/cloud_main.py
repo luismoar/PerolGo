@@ -1,0 +1,599 @@
+import json
+import os
+import secrets
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .firestore_store import FirestoreRestStore
+from .schemas import (
+    EventCreate,
+    EventDetail,
+    EventSummary,
+    EventUpdate,
+    ListItemCreate,
+    ListItemRead,
+    ListItemUpdate,
+    ParticipantBalance,
+    ParticipantCreate,
+    ParticipantRead,
+    SettlementResponse,
+    TransferInstruction,
+)
+from .settlement import ParticipantInfo, compute_settlement
+
+PARTICIPANT_PALETTE = [
+    "#3B6E4C",
+    "#C8643B",
+    "#3D6B8E",
+    "#B8860B",
+    "#7A4E7A",
+    "#2F7F7F",
+    "#A64B5E",
+    "#6B705C",
+]
+
+STORE_PATH = Path(os.getenv("PEROLGO_STORE_PATH", "/tmp/perolgo.json"))
+GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "")
+FIRESTORE_DATABASE_ID = os.getenv("FIRESTORE_DATABASE_ID", "")
+
+_firestore: FirestoreRestStore | None = (
+    FirestoreRestStore(GCP_PROJECT_ID, FIRESTORE_DATABASE_ID)
+    if GCP_PROJECT_ID and FIRESTORE_DATABASE_ID
+    else None
+)
+_lock = threading.RLock()
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _share_code() -> str:
+    return secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8].upper()
+
+
+def _seed_event() -> dict[str, Any]:
+    now = _utc_iso()
+    names = ["Juan", "Pilar", "Marta", "Carlos", "Lucía", "Diego", "Sofía"]
+    participants = [
+        {
+            "id": i + 1,
+            "event_id": 1,
+            "name": name,
+            "color": PARTICIPANT_PALETTE[i % len(PARTICIPANT_PALETTE)],
+            "created_at": now,
+        }
+        for i, name in enumerate(names)
+    ]
+    items = [
+        {
+            "id": 1,
+            "event_id": 1,
+            "title": "Carne para la barbacoa",
+            "category": "Comida",
+            "quantity": "4 kg",
+            "notes": "Secreto, chorizo y pollo marinado",
+            "assigned_to_id": 1,
+            "purchased": True,
+            "paid_by_id": 1,
+            "amount_cents": 10000,
+            "created_at": now,
+        },
+        {
+            "id": 2,
+            "event_id": 1,
+            "title": "Refrescos y hielo",
+            "category": "Bebida",
+            "quantity": "3 packs + 2 bolsas",
+            "notes": "Sin azúcar y agua con gas",
+            "assigned_to_id": 2,
+            "purchased": True,
+            "paid_by_id": 2,
+            "amount_cents": 5000,
+            "created_at": now,
+        },
+        {
+            "id": 3,
+            "event_id": 1,
+            "title": "Pan de pueblo y patatas",
+            "category": "Comida",
+            "quantity": "4 barras",
+            "notes": "Pasar por la panadería antes de salir",
+            "assigned_to_id": 3,
+            "purchased": False,
+            "paid_by_id": None,
+            "amount_cents": 0,
+            "created_at": now,
+        },
+        {
+            "id": 4,
+            "event_id": 1,
+            "title": "Platos, vasos y servilletas",
+            "category": "Menaje",
+            "quantity": "1 pack grande",
+            "notes": "Preferiblemente compostables",
+            "assigned_to_id": 4,
+            "purchased": False,
+            "paid_by_id": None,
+            "amount_cents": 0,
+            "created_at": now,
+        },
+        {
+            "id": 5,
+            "event_id": 1,
+            "title": "Fruta fresca y postre",
+            "category": "Comida",
+            "quantity": "Sandía y melón",
+            "notes": "",
+            "assigned_to_id": None,
+            "purchased": False,
+            "paid_by_id": None,
+            "amount_cents": 0,
+            "created_at": now,
+        },
+    ]
+    return {
+        "id": 1,
+        "name": "Picnic en el Parque",
+        "description": "Lista compartida y gastos del domingo con el grupo.",
+        "currency": "EUR",
+        "share_code": _share_code(),
+        "created_at": now,
+        "participants": participants,
+        "items": items,
+    }
+
+
+def _default_meta() -> dict[str, Any]:
+    return {
+        "next_event_id": 2,
+        "next_participant_id": 8,
+        "next_item_id": 6,
+        "seeded": True,
+    }
+
+
+def _load_json_state() -> dict[str, Any]:
+    if STORE_PATH.is_file():
+        try:
+            return json.loads(STORE_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    if os.getenv("PEROLGO_SEED", "1") != "0":
+        state = {"meta": _default_meta(), "events": [_seed_event()]}
+    else:
+        state = {
+            "meta": {"next_event_id": 1, "next_participant_id": 1, "next_item_id": 1, "seeded": True},
+            "events": [],
+        }
+    _save_json_state(state)
+    return state
+
+
+def _save_json_state(state: dict[str, Any]) -> None:
+    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STORE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(STORE_PATH)
+
+
+def _ensure_firestore_seeded() -> dict[str, Any]:
+    assert _firestore is not None
+    meta = _firestore.get_meta()
+    if meta is not None:
+        return meta
+    if os.getenv("PEROLGO_SEED", "1") != "0":
+        event = _seed_event()
+        _firestore.save_event(event)
+        meta = _default_meta()
+    else:
+        meta = {"next_event_id": 1, "next_participant_id": 1, "next_item_id": 1, "seeded": True}
+    _firestore.save_meta(meta)
+    return meta
+
+
+def _get_meta_and_events() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    if _firestore is not None:
+        meta = _ensure_firestore_seeded()
+        return meta, _firestore.list_events()
+    state = _load_json_state()
+    return state["meta"], state["events"]
+
+
+def _get_event_doc(event_id: int) -> dict[str, Any]:
+    if _firestore is not None:
+        _ensure_firestore_seeded()
+        doc = _firestore.get_event(event_id)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Evento no encontrado.")
+        return doc
+    state = _load_json_state()
+    for ev in state["events"]:
+        if ev["id"] == event_id:
+            return ev
+    raise HTTPException(status_code=404, detail="Evento no encontrado.")
+
+
+def _save_event_doc(event_doc: dict[str, Any], meta: dict[str, Any] | None = None) -> None:
+    if _firestore is not None:
+        _firestore.save_event(event_doc)
+        if meta is not None:
+            _firestore.save_meta(meta)
+        return
+    state = _load_json_state()
+    replaced = False
+    for idx, ev in enumerate(state["events"]):
+        if ev["id"] == event_doc["id"]:
+            state["events"][idx] = event_doc
+            replaced = True
+            break
+    if not replaced:
+        state["events"].append(event_doc)
+    if meta is not None:
+        state["meta"] = meta
+    _save_json_state(state)
+
+
+def _delete_event_doc(event_id: int) -> None:
+    if _firestore is not None:
+        if _firestore.get_event(event_id) is None:
+            raise HTTPException(status_code=404, detail="Evento no encontrado.")
+        _firestore.delete_event(event_id)
+        return
+    state = _load_json_state()
+    if not any(ev["id"] == event_id for ev in state["events"]):
+        raise HTTPException(status_code=404, detail="Evento no encontrado.")
+    state["events"] = [ev for ev in state["events"] if ev["id"] != event_id]
+    _save_json_state(state)
+
+
+def _validate_participant(event_doc: dict[str, Any], participant_id: int | None) -> None:
+    if participant_id is None:
+        return
+    if not any(p["id"] == participant_id for p in event_doc["participants"]):
+        raise HTTPException(
+            status_code=400,
+            detail="El participante seleccionado no pertenece a este evento.",
+        )
+
+
+def _to_event_detail(event_doc: dict[str, Any]) -> EventDetail:
+    participants = sorted(event_doc["participants"], key=lambda p: p["id"])
+    items = sorted(event_doc["items"], key=lambda i: (i["purchased"], i["id"]))
+    return EventDetail(
+        id=event_doc["id"],
+        name=event_doc["name"],
+        description=event_doc["description"],
+        currency=event_doc["currency"],
+        share_code=event_doc["share_code"],
+        created_at=event_doc["created_at"],
+        participants=[ParticipantRead.model_validate(p) for p in participants],
+        items=[ListItemRead.model_validate(i) for i in items],
+    )
+
+
+app = FastAPI(
+    title="PerolGo API",
+    description="API para listas compartidas y cuadre mínimo de cuentas entre amigos.",
+    version="1.0.0",
+)
+
+raw_origins = os.getenv("CORS_ORIGINS", "*")
+allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    storage = "firestore" if _firestore is not None else "json"
+    return {"status": "ok", "service": "perolgo-api", "storage": storage}
+
+
+@app.get("/api/events", response_model=list[EventSummary])
+def list_events() -> list[EventSummary]:
+    with _lock:
+        _, events = _get_meta_and_events()
+        events_sorted = sorted(events, key=lambda e: (e["created_at"], e["id"]), reverse=True)
+        summaries: list[EventSummary] = []
+        for ev in events_sorted:
+            items = ev.get("items", [])
+            purchased = [i for i in items if i["purchased"]]
+            total_cents = sum(i["amount_cents"] for i in purchased if i["paid_by_id"] is not None)
+            summaries.append(
+                EventSummary(
+                    id=ev["id"],
+                    name=ev["name"],
+                    description=ev["description"],
+                    currency=ev["currency"],
+                    share_code=ev["share_code"],
+                    created_at=ev["created_at"],
+                    participant_count=len(ev.get("participants", [])),
+                    item_count=len(items),
+                    purchased_count=len(purchased),
+                    total_cents=total_cents,
+                )
+            )
+        return summaries
+
+
+@app.post("/api/events", response_model=EventDetail, status_code=status.HTTP_201_CREATED)
+def create_event(payload: EventCreate) -> EventDetail:
+    with _lock:
+        meta, _ = _get_meta_and_events()
+        event_id = meta["next_event_id"]
+        meta["next_event_id"] += 1
+        now = _utc_iso()
+
+        participants: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        color_idx = 0
+        for raw_name in payload.participants:
+            cleaned = raw_name.strip()
+            if not cleaned or cleaned.lower() in seen:
+                continue
+            seen.add(cleaned.lower())
+            pid = meta["next_participant_id"]
+            meta["next_participant_id"] += 1
+            participants.append(
+                {
+                    "id": pid,
+                    "event_id": event_id,
+                    "name": cleaned,
+                    "color": PARTICIPANT_PALETTE[color_idx % len(PARTICIPANT_PALETTE)],
+                    "created_at": now,
+                }
+            )
+            color_idx += 1
+
+        event_doc = {
+            "id": event_id,
+            "name": payload.name,
+            "description": payload.description.strip(),
+            "currency": payload.currency.upper(),
+            "share_code": _share_code(),
+            "created_at": now,
+            "participants": participants,
+            "items": [],
+        }
+        _save_event_doc(event_doc, meta)
+        return _to_event_detail(event_doc)
+
+
+@app.get("/api/events/by-code/{share_code}", response_model=EventDetail)
+def get_event_by_code(share_code: str) -> EventDetail:
+    code = share_code.upper().strip()
+    with _lock:
+        _, events = _get_meta_and_events()
+        for ev in events:
+            if ev["share_code"] == code:
+                return _to_event_detail(ev)
+        raise HTTPException(status_code=404, detail="No existe ningún evento con ese código.")
+
+
+@app.get("/api/events/{event_id}", response_model=EventDetail)
+def get_event(event_id: int) -> EventDetail:
+    with _lock:
+        return _to_event_detail(_get_event_doc(event_id))
+
+
+@app.patch("/api/events/{event_id}", response_model=EventDetail)
+def update_event(event_id: int, payload: EventUpdate) -> EventDetail:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        if payload.name is not None:
+            ev["name"] = payload.name
+        if payload.description is not None:
+            ev["description"] = payload.description.strip()
+        if payload.currency is not None:
+            ev["currency"] = payload.currency.upper()
+        _save_event_doc(ev)
+        return _to_event_detail(ev)
+
+
+@app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(event_id: int) -> Response:
+    with _lock:
+        _delete_event_doc(event_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/events/{event_id}/participants",
+    response_model=ParticipantRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_participant(event_id: int, payload: ParticipantCreate) -> ParticipantRead:
+    with _lock:
+        meta, _ = _get_meta_and_events()
+        ev = _get_event_doc(event_id)
+        existing = ev["participants"]
+        if any(p["name"].lower() == payload.name.lower() for p in existing):
+            raise HTTPException(
+                status_code=409,
+                detail="Ya existe un participante con ese nombre en este evento.",
+            )
+        pid = meta["next_participant_id"]
+        meta["next_participant_id"] += 1
+        participant = {
+            "id": pid,
+            "event_id": event_id,
+            "name": payload.name,
+            "color": payload.color or PARTICIPANT_PALETTE[len(existing) % len(PARTICIPANT_PALETTE)],
+            "created_at": _utc_iso(),
+        }
+        ev["participants"].append(participant)
+        _save_event_doc(ev, meta)
+        return ParticipantRead.model_validate(participant)
+
+
+@app.delete(
+    "/api/events/{event_id}/participants/{participant_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_participant(event_id: int, participant_id: int) -> Response:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        if not any(p["id"] == participant_id for p in ev["participants"]):
+            raise HTTPException(status_code=404, detail="Participante no encontrado.")
+        ev["participants"] = [p for p in ev["participants"] if p["id"] != participant_id]
+        for item in ev["items"]:
+            if item["assigned_to_id"] == participant_id:
+                item["assigned_to_id"] = None
+            if item["paid_by_id"] == participant_id:
+                item["paid_by_id"] = None
+        _save_event_doc(ev)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/events/{event_id}/items",
+    response_model=ListItemRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
+    with _lock:
+        meta, _ = _get_meta_and_events()
+        ev = _get_event_doc(event_id)
+        _validate_participant(ev, payload.assigned_to_id)
+        _validate_participant(ev, payload.paid_by_id)
+        paid_by_id = payload.paid_by_id
+        if payload.purchased and paid_by_id is None:
+            paid_by_id = payload.assigned_to_id
+        iid = meta["next_item_id"]
+        meta["next_item_id"] += 1
+        item = {
+            "id": iid,
+            "event_id": event_id,
+            "title": payload.title,
+            "category": payload.category.strip() or "Varios",
+            "quantity": payload.quantity.strip(),
+            "notes": payload.notes.strip(),
+            "assigned_to_id": payload.assigned_to_id,
+            "purchased": payload.purchased,
+            "paid_by_id": paid_by_id,
+            "amount_cents": payload.amount_cents,
+            "created_at": _utc_iso(),
+        }
+        ev["items"].append(item)
+        _save_event_doc(ev, meta)
+        return ListItemRead.model_validate(item)
+
+
+@app.patch("/api/events/{event_id}/items/{item_id}", response_model=ListItemRead)
+def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListItemRead:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        item = next((i for i in ev["items"] if i["id"] == item_id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Artículo no encontrado.")
+        data = payload.model_dump(exclude_unset=True)
+        if "assigned_to_id" in data:
+            _validate_participant(ev, data["assigned_to_id"])
+            item["assigned_to_id"] = data["assigned_to_id"]
+        if "paid_by_id" in data:
+            _validate_participant(ev, data["paid_by_id"])
+            item["paid_by_id"] = data["paid_by_id"]
+        if "title" in data and data["title"] is not None:
+            item["title"] = data["title"]
+        if "category" in data and data["category"] is not None:
+            item["category"] = data["category"].strip() or "Varios"
+        if "quantity" in data and data["quantity"] is not None:
+            item["quantity"] = data["quantity"].strip()
+        if "notes" in data and data["notes"] is not None:
+            item["notes"] = data["notes"].strip()
+        if "amount_cents" in data and data["amount_cents"] is not None:
+            item["amount_cents"] = data["amount_cents"]
+        if "purchased" in data and data["purchased"] is not None:
+            item["purchased"] = data["purchased"]
+            if item["purchased"] and item["paid_by_id"] is None and item["assigned_to_id"] is not None:
+                item["paid_by_id"] = item["assigned_to_id"]
+        _save_event_doc(ev)
+        return ListItemRead.model_validate(item)
+
+
+@app.delete(
+    "/api/events/{event_id}/items/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_item(event_id: int, item_id: int) -> Response:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        if not any(i["id"] == item_id for i in ev["items"]):
+            raise HTTPException(status_code=404, detail="Artículo no encontrado.")
+        ev["items"] = [i for i in ev["items"] if i["id"] != item_id]
+        _save_event_doc(ev)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.get("/api/events/{event_id}/settlement", response_model=SettlementResponse)
+def get_settlement(event_id: int) -> SettlementResponse:
+    with _lock:
+        ev = _get_event_doc(event_id)
+        participants = sorted(ev["participants"], key=lambda p: p["id"])
+        items = [i for i in ev["items"] if i["purchased"]]
+
+    result = compute_settlement(
+        participants=[ParticipantInfo(id=p["id"], name=p["name"], color=p["color"]) for p in participants],
+        expenses=[(item["paid_by_id"], item["amount_cents"]) for item in items],
+    )
+    return SettlementResponse(
+        event_id=ev["id"],
+        currency=ev["currency"],
+        total_cents=result.total_cents,
+        participant_count=result.participant_count,
+        average_share_cents=result.average_share_cents,
+        unassigned_expense_cents=result.unassigned_expense_cents,
+        algorithm=result.algorithm,
+        balances=[
+            ParticipantBalance(
+                participant_id=b.participant_id,
+                name=b.name,
+                color=b.color,
+                paid_cents=b.paid_cents,
+                share_cents=b.share_cents,
+                net_cents=b.net_cents,
+            )
+            for b in result.balances
+        ],
+        transfers=[
+            TransferInstruction(
+                from_id=t.from_id,
+                from_name=t.from_name,
+                from_color=t.from_color,
+                to_id=t.to_id,
+                to_name=t.to_name,
+                to_color=t.to_color,
+                amount_cents=t.amount_cents,
+            )
+            for t in result.transfers
+        ],
+    )
+
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if STATIC_DIR.is_dir():
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Ruta no encontrada.")
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(STATIC_DIR.resolve())):
+            return FileResponse(candidate)
+        return FileResponse(STATIC_DIR / "index.html")

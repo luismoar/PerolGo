@@ -2,6 +2,8 @@
 
 App web para organizar **listas compartidas de compras** entre amigos (picnics, barbacoas, escapadas, pisos compartidos) y **cuadrar cuentas automáticamente** con el **mínimo número posible de transferencias**.
 
+**Demo en vivo:** https://perolgo.cloud.run
+
 ## Qué resuelve
 
 Cuando un grupo organiza una comida o un viaje:

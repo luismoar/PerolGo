@@ -16,6 +16,10 @@ dist-ssr/
 *.local
 coverage/
 
+# Cloud Run packaging artifacts
+backend/vendor/
+backend/static/
+
 # Environment & IDE
 .env
 .env.*

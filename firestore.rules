@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All PerolGo reads and writes go through the FastAPI backend using IAM.
+    // Block direct browser/client access to Firestore.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
