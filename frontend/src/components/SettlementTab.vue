@@ -55,6 +55,25 @@ const expenseList = computed(() =>
   buildExpenseList(props.event.items, props.event.participants),
 )
 
+const settledTotalCents = computed(() =>
+  (props.settlement?.payments ?? []).reduce((sum, p) => sum + p.amount_cents, 0),
+)
+
+const expensesTotalCents = computed(() =>
+  expenseList.value.reduce((sum, e) => sum + e.amount_cents, 0),
+)
+
+const openSections = ref({
+  transfers: true,
+  settled: false,
+  balance: false,
+  expenses: false,
+})
+
+function toggleSection(key: keyof typeof openSections.value) {
+  openSections.value[key] = !openSections.value[key]
+}
+
 function toggleExpand(participantId: number) {
   expandedParticipantId.value = expandedParticipantId.value === participantId ? null : participantId
 }
@@ -154,45 +173,70 @@ function submitDirectExpense() {
     <template v-else>
       <!-- Transfers with Saldar button -->
       <section class="card section-card" style="margin-bottom: 14px">
-        <div class="section-header">
-          <h2 class="section-title">Quién paga a quién</h2>
-          <button
-            v-if="settlement.transfers.length > 0"
-            type="button"
-            class="btn btn-secondary btn-sm"
-            @click="shareSummary"
-          >
-            Compartir
-          </button>
-        </div>
+        <button
+          type="button"
+          class="section-toggle-btn"
+          :aria-expanded="openSections.transfers"
+          @click="toggleSection('transfers')"
+        >
+          <div class="section-toggle-meta">
+            <h2 class="section-title">Quién paga a quién</h2>
+            <span class="section-summary">
+              <template v-if="settlement.transfers.length === 0">Todo cuadrado</template>
+              <template v-else>
+                {{ settlement.transfers.length }}
+                {{ settlement.transfers.length === 1 ? 'pago pendiente' : 'pagos pendientes' }}
+              </template>
+            </span>
+          </div>
+          <div class="section-toggle-right">
+            <span
+              v-if="settlement.transfers.length > 0"
+              role="button"
+              tabindex="0"
+              class="btn btn-secondary btn-sm"
+              @click.stop="shareSummary"
+              @keydown.enter.stop.prevent="shareSummary"
+            >
+              Compartir
+            </span>
+            <span class="chevron" :class="{ open: openSections.transfers }" aria-hidden="true">▾</span>
+          </div>
+        </button>
 
-        <div v-if="settlement.transfers.length === 0" class="empty-state" style="padding: 20px 12px">
-          <p>Todo cuadrado. No hay pagos pendientes.</p>
-        </div>
-
-        <div v-else class="transfer-list">
-          <div
-            v-for="(t, idx) in settlement.transfers"
-            :key="`${t.from_id}-${t.to_id}-${idx}`"
-            class="transfer-row"
-          >
-            <div class="transfer-people">
-              <span>{{ t.from_name }}</span>
-              <span class="transfer-arrow" aria-hidden="true">→</span>
-              <span>{{ t.to_name }}</span>
-            </div>
-            <div class="transfer-right">
-              <div class="transfer-amount">
-                {{ formatCurrency(t.amount_cents, settlement.currency) }}
+        <div class="accordion-body" :class="{ open: openSections.transfers }">
+          <div class="accordion-inner">
+            <div class="section-content-pad">
+              <div v-if="settlement.transfers.length === 0" class="empty-state" style="padding: 12px">
+                <p>Todo cuadrado. No hay pagos pendientes.</p>
               </div>
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                :aria-label="`Saldar ${t.from_name} a ${t.to_name}`"
-                @click="handleSettle(t)"
-              >
-                Saldar
-              </button>
+
+              <div v-else class="transfer-list">
+                <div
+                  v-for="(t, idx) in settlement.transfers"
+                  :key="`${t.from_id}-${t.to_id}-${idx}`"
+                  class="transfer-row"
+                >
+                  <div class="transfer-people">
+                    <span>{{ t.from_name }}</span>
+                    <span class="transfer-arrow" aria-hidden="true">→</span>
+                    <span>{{ t.to_name }}</span>
+                  </div>
+                  <div class="transfer-right">
+                    <div class="transfer-amount">
+                      {{ formatCurrency(t.amount_cents, settlement.currency) }}
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      :aria-label="`Saldar ${t.from_name} a ${t.to_name}`"
+                      @click="handleSettle(t)"
+                    >
+                      Saldar
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -204,97 +248,135 @@ function submitDirectExpense() {
         class="card section-card"
         style="margin-bottom: 14px"
       >
-        <div class="section-header">
-          <h2 class="section-title">Deudas saldadas</h2>
-        </div>
+        <button
+          type="button"
+          class="section-toggle-btn"
+          :aria-expanded="openSections.settled"
+          @click="toggleSection('settled')"
+        >
+          <div class="section-toggle-meta">
+            <h2 class="section-title">Deudas saldadas</h2>
+            <span class="section-summary">
+              {{ settlement.payments.length }}
+              {{ settlement.payments.length === 1 ? 'pago' : 'pagos' }} ·
+              {{ formatCurrency(settledTotalCents, settlement.currency) }}
+            </span>
+          </div>
+          <span class="chevron" :class="{ open: openSections.settled }" aria-hidden="true">▾</span>
+        </button>
 
-        <div class="transfer-list">
-          <div
-            v-for="p in settlement.payments"
-            :key="p.id"
-            class="transfer-row settled-row"
-          >
-            <div class="transfer-people">
-              <span>{{ p.from_name }}</span>
-              <span class="transfer-arrow" aria-hidden="true">→</span>
-              <span>{{ p.to_name }}</span>
-              <span class="pill pill-positive">Pagado</span>
-            </div>
-            <div class="transfer-right">
-              <span class="transfer-amount" style="color: var(--text-muted)">
-                {{ formatCurrency(p.amount_cents, settlement.currency) }}
-              </span>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                @click="pendingUndoPayment = p"
-              >
-                Deshacer
-              </button>
+        <div class="accordion-body" :class="{ open: openSections.settled }">
+          <div class="accordion-inner">
+            <div class="section-content-pad">
+              <div class="transfer-list">
+                <div
+                  v-for="p in settlement.payments"
+                  :key="p.id"
+                  class="transfer-row settled-row"
+                >
+                  <div class="transfer-people">
+                    <span>{{ p.from_name }}</span>
+                    <span class="transfer-arrow" aria-hidden="true">→</span>
+                    <span>{{ p.to_name }}</span>
+                    <span class="pill pill-positive">Pagado</span>
+                  </div>
+                  <div class="transfer-right">
+                    <span class="transfer-amount" style="color: var(--text-muted)">
+                      {{ formatCurrency(p.amount_cents, settlement.currency) }}
+                    </span>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      @click="pendingUndoPayment = p"
+                    >
+                      Deshacer
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       <!-- Expandable Balance Breakdown -->
-      <section class="card section-card">
-        <div class="section-header">
-          <h2 class="section-title">Balance</h2>
-          <small style="color: var(--text-soft); font-size: 0.78rem">
-            Pulsa para ver el desglose
-          </small>
-        </div>
+      <section class="card section-card" style="margin-bottom: 14px">
+        <button
+          type="button"
+          class="section-toggle-btn"
+          :aria-expanded="openSections.balance"
+          @click="toggleSection('balance')"
+        >
+          <div class="section-toggle-meta">
+            <h2 class="section-title">Balance</h2>
+            <span class="section-summary">
+              {{ settlement.balances.length }}
+              {{ settlement.balances.length === 1 ? 'persona' : 'personas' }} · Pulsa para ver el desglose
+            </span>
+          </div>
+          <span class="chevron" :class="{ open: openSections.balance }" aria-hidden="true">▾</span>
+        </button>
 
-        <div class="balance-list">
-          <div
-            v-for="b in settlement.balances"
-            :key="b.participant_id"
-            class="balance-block"
-          >
-            <button
-              type="button"
-              class="balance-row-btn"
-              :aria-expanded="expandedParticipantId === b.participant_id"
-              @click="toggleExpand(b.participant_id)"
-            >
-              <div class="balance-person">
-                <span class="avatar avatar-sm" :style="{ background: b.color }">
-                  {{ getInitials(b.name) }}
-                </span>
-                <div style="display: flex; flex-direction: column; line-height: 1.25; text-align: left">
-                  <span>{{ b.name }}</span>
-                  <small style="color: var(--text-soft); font-weight: 400; font-size: 0.78rem">
-                    pagó {{ formatCurrency(b.paid_cents, settlement.currency) }} · parte {{ formatCurrency(b.share_cents, settlement.currency) }}
-                  </small>
+        <div class="accordion-body" :class="{ open: openSections.balance }">
+          <div class="accordion-inner">
+            <div class="section-content-pad">
+              <div class="balance-list">
+                <div
+                  v-for="b in settlement.balances"
+                  :key="b.participant_id"
+                  class="balance-block"
+                >
+                  <button
+                    type="button"
+                    class="balance-row-btn"
+                    :aria-expanded="expandedParticipantId === b.participant_id"
+                    @click="toggleExpand(b.participant_id)"
+                  >
+                    <div class="balance-person">
+                      <span class="avatar avatar-sm" :style="{ background: b.color }">
+                        {{ getInitials(b.name) }}
+                      </span>
+                      <div style="display: flex; flex-direction: column; line-height: 1.25; text-align: left">
+                        <span>{{ b.name }}</span>
+                        <small style="color: var(--text-soft); font-weight: 400; font-size: 0.78rem">
+                          pagó {{ formatCurrency(b.paid_cents, settlement.currency) }} · parte {{ formatCurrency(b.share_cents, settlement.currency) }}
+                        </small>
+                      </div>
+                    </div>
+                    <div style="display: inline-flex; align-items: center; gap: 6px">
+                      <span
+                        class="pill"
+                        :class="b.net_cents > 0 ? 'pill-positive' : b.net_cents < 0 ? 'pill-negative' : ''"
+                      >
+                        {{ b.net_cents > 0 ? '+' : '' }}{{ formatCurrency(b.net_cents, settlement.currency) }}
+                      </span>
+                      <span class="chevron" :class="{ open: expandedParticipantId === b.participant_id }" aria-hidden="true">▾</span>
+                    </div>
+                  </button>
+
+                  <div
+                    class="accordion-body"
+                    :class="{ open: expandedParticipantId === b.participant_id }"
+                  >
+                    <div class="accordion-inner">
+                      <div class="breakdown-panel">
+                        <p v-if="!b.breakdown || b.breakdown.length === 0" class="breakdown-empty">
+                          No participa en ningún gasto todavía.
+                        </p>
+                        <ul v-else class="breakdown-list">
+                          <li
+                            v-for="(entry, idx) in groupBreakdownEntries(b.breakdown)"
+                            :key="`${entry.label}-${idx}`"
+                          >
+                            <span>{{ entry.label }}</span>
+                            <strong>{{ formatCurrency(entry.amount_cents, settlement.currency) }}</strong>
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div style="display: inline-flex; align-items: center; gap: 6px">
-                <span
-                  class="pill"
-                  :class="b.net_cents > 0 ? 'pill-positive' : b.net_cents < 0 ? 'pill-negative' : ''"
-                >
-                  {{ b.net_cents > 0 ? '+' : '' }}{{ formatCurrency(b.net_cents, settlement.currency) }}
-                </span>
-                <span class="chevron" :class="{ open: expandedParticipantId === b.participant_id }" aria-hidden="true">▾</span>
-              </div>
-            </button>
-
-            <div
-              v-if="expandedParticipantId === b.participant_id"
-              class="breakdown-panel"
-            >
-              <p v-if="!b.breakdown || b.breakdown.length === 0" class="breakdown-empty">
-                No participa en ningún gasto todavía.
-              </p>
-              <ul v-else class="breakdown-list">
-                <li
-                  v-for="(entry, idx) in groupBreakdownEntries(b.breakdown)"
-                  :key="`${entry.label}-${idx}`"
-                >
-                  <span>{{ entry.label }}</span>
-                  <strong>{{ formatCurrency(entry.amount_cents, settlement.currency) }}</strong>
-                </li>
-              </ul>
             </div>
           </div>
         </div>
@@ -302,31 +384,47 @@ function submitDirectExpense() {
 
       <!-- Registered Expenses (Tickets & Direct) -->
       <section v-if="expenseList.length > 0" class="card section-card">
-        <div class="section-header">
-          <h2 class="section-title">Gastos</h2>
-          <small style="color: var(--text-soft); font-size: 0.78rem">
-            {{ expenseList.length }} {{ expenseList.length === 1 ? 'gasto' : 'gastos' }}
-          </small>
-        </div>
+        <button
+          type="button"
+          class="section-toggle-btn"
+          :aria-expanded="openSections.expenses"
+          @click="toggleSection('expenses')"
+        >
+          <div class="section-toggle-meta">
+            <h2 class="section-title">Gastos</h2>
+            <span class="section-summary">
+              {{ expenseList.length }}
+              {{ expenseList.length === 1 ? 'gasto' : 'gastos' }} ·
+              {{ formatCurrency(expensesTotalCents, settlement.currency) }}
+            </span>
+          </div>
+          <span class="chevron" :class="{ open: openSections.expenses }" aria-hidden="true">▾</span>
+        </button>
 
-        <div class="expense-list">
-          <div v-for="exp in expenseList" :key="exp.key" class="expense-row">
-            <div class="expense-info">
-              <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
-                {{ getInitials(exp.payer_name) }}
-              </span>
-              <div class="expense-meta">
-                <span class="expense-title">{{ exp.label }}</span>
-                <span class="expense-sub">
-                  Pagó {{ exp.payer_name }}
-                  <template v-if="exp.is_group"> · Ticket ({{ exp.item_count }} art.)</template>
-                  <template v-else-if="exp.is_direct"> · Directo</template>
-                </span>
+        <div class="accordion-body" :class="{ open: openSections.expenses }">
+          <div class="accordion-inner">
+            <div class="section-content-pad">
+              <div class="expense-list">
+                <div v-for="exp in expenseList" :key="exp.key" class="expense-row">
+                  <div class="expense-info">
+                    <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
+                      {{ getInitials(exp.payer_name) }}
+                    </span>
+                    <div class="expense-meta">
+                      <span class="expense-title">{{ exp.label }}</span>
+                      <span class="expense-sub">
+                        Pagó {{ exp.payer_name }}
+                        <template v-if="exp.is_group"> · Ticket ({{ exp.item_count }} art.)</template>
+                        <template v-else-if="exp.is_direct"> · Directo</template>
+                      </span>
+                    </div>
+                  </div>
+                  <span class="expense-amount">
+                    {{ formatCurrency(exp.amount_cents, settlement.currency) }}
+                  </span>
+                </div>
               </div>
             </div>
-            <span class="expense-amount">
-              {{ formatCurrency(exp.amount_cents, settlement.currency) }}
-            </span>
           </div>
         </div>
       </section>
