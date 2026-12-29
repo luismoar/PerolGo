@@ -685,12 +685,12 @@ function deleteFromModal() {
           <button
             v-if="modalMode === 'edit'"
             type="button"
-            class="btn btn-danger-ghost btn-sm"
+            class="btn btn-danger-ghost modal-delete-btn"
             @click="deleteFromModal"
           >
-            Eliminar
+            Eliminar artículo
           </button>
-          <div style="display: flex; gap: 8px; margin-left: auto">
+          <div class="modal-actions-main">
             <button type="button" class="btn btn-secondary" @click="closeModal">Cancelar</button>
             <button
               type="submit"
