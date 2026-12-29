@@ -31,8 +31,8 @@
   --radius-lg: 20px;
   --radius-pill: 999px;
 
-  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
 }
 
 *,
@@ -2369,6 +2369,163 @@ body:has(.modal-backdrop) {
   transform: translateY(-4px);
 }
 
+/* Crisp tabular numbers for Apple SF Pro */
+.kpi-value,
+.item-amount,
+.transfer-amount,
+.expense-amount,
+.event-card-total {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pending transfer card with Slide-to-Settle bar */
+.transfer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 4px 14px rgba(31, 36, 31, 0.05);
+}
+
+.transfer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* iPhone-style Slide-to-Settle control */
+.slide-track {
+  position: relative;
+  height: 44px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(47, 93, 70, 0.1);
+  border: 1px solid rgba(47, 93, 70, 0.16);
+  box-shadow: inset 0 1px 3px rgba(31, 36, 31, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.slide-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(47, 93, 70, 0.88), rgba(61, 122, 91, 0.94));
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.slide-track.dragging .slide-fill {
+  transition: none;
+}
+
+.slide-label {
+  position: relative;
+  z-index: 1;
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--primary);
+  padding-left: 22px;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.slide-track.confirmed .slide-label {
+  color: #fff;
+  padding-left: 0;
+  opacity: 1 !important;
+}
+
+.slide-thumb {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  z-index: 2;
+  box-shadow:
+    0 3px 10px rgba(31, 36, 31, 0.18),
+    inset 0 1px 0 #fff;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, color 0.18s ease;
+  touch-action: none;
+}
+
+.slide-track.dragging .slide-thumb {
+  cursor: grabbing;
+  transition: none;
+}
+
+.slide-track.confirmed .slide-thumb {
+  background: #ffffff;
+  color: var(--positive);
+}
+
+/* Smooth leave animation when settling a pending transfer */
+.transfer-list-move {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transfer-list-enter-active {
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transfer-list-leave-active {
+  transition: opacity 0.26s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transfer-list-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+.transfer-list-leave-to {
+  opacity: 0;
+  transform: translateX(36px) scale(0.96);
+}
+
+/* Smooth enter animation when newly settled payment appears in Deudas saldadas */
+.settled-list-move {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settled-list-enter-active {
+  transition: opacity 0.34s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settled-list-leave-active {
+  transition: opacity 0.22s ease, transform 0.24s ease;
+}
+
+.settled-list-enter-from {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.96);
+}
+
+.settled-list-leave-to {
+  opacity: 0;
+  transform: translateX(-24px) scale(0.97);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orb {
     animation: none !important;
@@ -2377,6 +2534,14 @@ body:has(.modal-backdrop) {
   .view-fade-leave-active,
   .tab-fade-enter-active,
   .tab-fade-leave-active,
+  .transfer-list-move,
+  .transfer-list-enter-active,
+  .transfer-list-leave-active,
+  .settled-list-move,
+  .settled-list-enter-active,
+  .settled-list-leave-active,
+  .slide-fill,
+  .slide-thumb,
   .accordion-body,
   .chevron {
     transition: none !important;

@@ -14,6 +14,7 @@ import {
 import { buildWhatsAppUrl } from '../utils/share'
 import { buildEventShareUrl } from '../utils/storage'
 import ConfirmModal from './ConfirmModal.vue'
+import SlideToSettle from './SlideToSettle.vue'
 
 const props = defineProps<{
   event: EventDetail
@@ -396,10 +397,10 @@ function submitDirectExpense() {
       <div v-if="myPendingTransfers.length > 0" class="my-balance-transfers">
         <span v-for="(t, i) in myPendingTransfers" :key="i" class="my-transfer-chip">
           <template v-if="t.from_id === myParticipantId">
-            → {{ t.to_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
+            {{ t.to_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
           </template>
           <template v-else>
-            ← {{ t.from_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
+            {{ t.from_name }}: {{ formatCurrency(t.amount_cents, settlement.currency) }}
           </template>
         </span>
       </div>
@@ -414,7 +415,7 @@ function submitDirectExpense() {
     </div>
 
     <template v-else>
-      <!-- Transfers with Saldar button -->
+      <!-- Transfers with Slide-to-Settle bar -->
       <section class="card section-card" style="margin-bottom: 14px">
         <button
           type="button"
@@ -454,32 +455,33 @@ function submitDirectExpense() {
                 <p>Todo cuadrado. No hay pagos pendientes.</p>
               </div>
 
-              <div v-else class="transfer-list">
+              <TransitionGroup
+                v-else
+                name="transfer-list"
+                tag="div"
+                class="transfer-list"
+              >
                 <div
-                  v-for="(t, idx) in settlement.transfers"
-                  :key="`${t.from_id}-${t.to_id}-${idx}`"
-                  class="transfer-row"
+                  v-for="t in settlement.transfers"
+                  :key="`${t.from_id}-${t.to_id}-${t.amount_cents}`"
+                  class="transfer-card"
                 >
-                  <div class="transfer-people">
-                    <span>{{ t.from_name }}</span>
-                    <span class="transfer-arrow" aria-hidden="true">→</span>
-                    <span>{{ t.to_name }}</span>
-                  </div>
-                  <div class="transfer-right">
+                  <div class="transfer-card-top">
+                    <div class="transfer-people">
+                      <span>{{ t.from_name }}</span>
+                      <span class="transfer-arrow" aria-hidden="true">→</span>
+                      <span>{{ t.to_name }}</span>
+                    </div>
                     <div class="transfer-amount">
                       {{ formatCurrency(t.amount_cents, settlement.currency) }}
                     </div>
-                    <button
-                      type="button"
-                      class="btn btn-primary btn-sm"
-                      :aria-label="`Saldar ${t.from_name} a ${t.to_name}`"
-                      @click="handleSettle(t)"
-                    >
-                      Saldar
-                    </button>
                   </div>
+                  <SlideToSettle
+                    :action-label="`Desliza para saldar ${t.from_name} a ${t.to_name}`"
+                    @confirm="handleSettle(t)"
+                  />
                 </div>
-              </div>
+              </TransitionGroup>
             </div>
           </div>
         </div>
@@ -511,7 +513,7 @@ function submitDirectExpense() {
         <div class="accordion-body" :class="{ open: openSections.settled }">
           <div class="accordion-inner">
             <div class="section-content-pad">
-              <div class="transfer-list">
+              <TransitionGroup name="settled-list" tag="div" class="transfer-list">
                 <div
                   v-for="p in settlement.payments"
                   :key="p.id"
@@ -550,7 +552,7 @@ function submitDirectExpense() {
                     </button>
                   </div>
                 </div>
-              </div>
+              </TransitionGroup>
             </div>
           </div>
         </div>
