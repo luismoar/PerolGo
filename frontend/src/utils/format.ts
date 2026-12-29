@@ -1,4 +1,4 @@
-import type { SettlementResponse } from '../types'
+import type { SettlementResponse, ShareBreakdownItem } from '../types'
 
 export function formatCurrency(cents: number, currency = 'EUR'): string {
   return new Intl.NumberFormat('es-ES', {
@@ -48,3 +48,44 @@ export function buildShareSummary(eventName: string, settlement: SettlementRespo
 
   return lines.join('\n')
 }
+
+export interface GroupedBreakdownEntry {
+  label: string
+  amount_cents: number
+  is_group: boolean
+}
+
+/**
+ * Collapses breakdown items that belong to the same ticket (group_label) into
+ * a single entry showing the ticket title and the summed share in cents.
+ */
+export function groupBreakdownEntries(entries: ShareBreakdownItem[]): GroupedBreakdownEntry[] {
+  const result: GroupedBreakdownEntry[] = []
+  const groupIndex = new Map<string, number>()
+
+  for (const entry of entries) {
+    const groupLabel = entry.group_label?.trim()
+    if (groupLabel) {
+      const existingIdx = groupIndex.get(groupLabel)
+      if (existingIdx !== undefined) {
+        result[existingIdx].amount_cents += entry.amount_cents
+      } else {
+        groupIndex.set(groupLabel, result.length)
+        result.push({
+          label: groupLabel,
+          amount_cents: entry.amount_cents,
+          is_group: true,
+        })
+      }
+    } else {
+      result.push({
+        label: entry.label,
+        amount_cents: entry.amount_cents,
+        is_group: false,
+      })
+    }
+  }
+
+  return result
+}
+

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { EventDetail, SettlementPayment, SettlementResponse, TransferInstruction } from '../types'
-import { buildShareSummary, formatCurrency, getInitials, parseEuroToCents } from '../utils/format'
+import {
+  buildShareSummary,
+  formatCurrency,
+  getInitials,
+  groupBreakdownEntries,
+  parseEuroToCents,
+} from '../utils/format'
 import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
@@ -269,13 +275,11 @@ function submitDirectExpense() {
                 No participa en ningún gasto todavía.
               </p>
               <ul v-else class="breakdown-list">
-                <li v-for="(entry, idx) in b.breakdown" :key="`${entry.label}-${idx}`">
-                  <span>
-                    {{ entry.label }}
-                    <small v-if="entry.group_label" style="color: var(--text-soft)">
-                      ({{ entry.group_label }})
-                    </small>
-                  </span>
+                <li
+                  v-for="(entry, idx) in groupBreakdownEntries(b.breakdown)"
+                  :key="`${entry.label}-${idx}`"
+                >
+                  <span>{{ entry.label }}</span>
                   <strong>{{ formatCurrency(entry.amount_cents, settlement.currency) }}</strong>
                 </li>
               </ul>

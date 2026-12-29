@@ -4,6 +4,7 @@ import {
   centsToInputValue,
   formatCurrency,
   getInitials,
+  groupBreakdownEntries,
   parseEuroToCents,
 } from './format'
 
@@ -58,5 +59,18 @@ describe('format utilities', () => {
     expect(text).toContain('Picnic en el Parque')
     expect(text).toContain('Movimientos mínimos (1):')
     expect(text).toContain('Marta → Juan')
+  })
+
+  it('groups breakdown items sharing the same ticket title and sums cents', () => {
+    const grouped = groupBreakdownEntries([
+      { label: 'Barras de pan', amount_cents: 119, group_label: 'Mercadona' },
+      { label: 'Patatas', amount_cents: 119, group_label: 'Mercadona' },
+      { label: 'Brugal', amount_cents: 625, group_label: null },
+      { label: 'Queso', amount_cents: 118, group_label: 'Mercadona' },
+    ])
+    expect(grouped).toEqual([
+      { label: 'Mercadona', amount_cents: 356, is_group: true },
+      { label: 'Brugal', amount_cents: 625, is_group: false },
+    ])
   })
 })
