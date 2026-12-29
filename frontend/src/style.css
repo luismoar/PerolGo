@@ -69,6 +69,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
@@ -329,12 +330,16 @@ button {
 }
 
 .btn-icon {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  aspect-ratio: 1 / 1;
   padding: 0;
   border-radius: 50%;
   font-size: 1.1rem;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 /* ==========================================================================
@@ -344,6 +349,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .field label {
@@ -359,6 +365,7 @@ button {
 .select,
 .textarea {
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -400,6 +407,9 @@ button {
 .avatar {
   width: 30px;
   height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
@@ -413,6 +423,8 @@ button {
 .avatar-sm {
   width: 24px;
   height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   font-size: 0.65rem;
 }
 
@@ -754,6 +766,10 @@ button {
 .identity-dot {
   width: 22px;
   height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--primary);
   color: #ffffff;
@@ -1347,6 +1363,11 @@ button {
 .chevron {
   width: 28px;
   height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  line-height: 1;
   border-radius: 50%;
   background: var(--surface-subtle);
   color: var(--text-muted);
@@ -1421,6 +1442,10 @@ button {
 .transfer-arrow {
   width: 22px;
   height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1605,6 +1630,9 @@ button {
   justify-content: center;
   width: 30px;
   height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: var(--positive-soft);
   color: var(--positive);
@@ -1646,11 +1674,21 @@ button {
   font-size: 0.92rem;
 }
 
+.balance-row-btn > div:last-child {
+  flex-shrink: 0;
+}
+
 .balance-person {
   display: flex;
   align-items: center;
   gap: 10px;
   font-weight: 650;
+  min-width: 0;
+  flex: 1;
+}
+
+.balance-person > div {
+  min-width: 0;
 }
 
 .balance-row-compact {
@@ -1727,6 +1765,7 @@ button {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 
 .expense-meta {
@@ -1747,6 +1786,9 @@ button {
 .expense-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .expense-amount {
@@ -1764,8 +1806,13 @@ button {
 }
 
 .expense-arrow {
-  width: 14px;
-  text-align: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  aspect-ratio: 1 / 1;
+  display: inline-grid;
+  place-items: center;
   flex-shrink: 0;
 }
 
@@ -2438,12 +2485,21 @@ body:has(.modal-backdrop) {
     padding: 11px 12px;
   }
 
-  .btn {
+  .btn:not(.btn-icon) {
     min-height: 40px;
   }
 
-  .btn-sm {
+  .btn-sm:not(.btn-icon) {
     min-height: 36px;
+  }
+
+  .btn-icon {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    aspect-ratio: 1 / 1;
   }
 
   .topbar-inner {
@@ -2455,12 +2511,18 @@ body:has(.modal-backdrop) {
   .brand {
     font-size: 1.12rem;
     gap: 8px;
+    min-width: 0;
   }
 
   .brand-mark {
     width: 31px;
     height: 31px;
     border-radius: 9px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   .hide-xs {
@@ -2484,14 +2546,57 @@ body:has(.modal-backdrop) {
     padding: 18px;
   }
 
+  .detail-top-row {
+    gap: 8px;
+  }
+
+  .detail-top-right {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .identity-pill {
+    max-width: calc(100vw - 148px);
+    padding: 4px 9px 4px 6px;
+  }
+
+  .identity-select {
+    max-width: 108px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .event-hero {
     padding: 18px;
     border-radius: 26px;
   }
 
+  .event-hero-top {
+    gap: 10px;
+  }
+
+  .event-hero-top > div {
+    min-width: 0;
+  }
+
+  .detail-title {
+    overflow-wrap: anywhere;
+  }
+
+  .event-hero-stats {
+    gap: 10px;
+  }
+
   .tabs {
     width: 100%;
     margin-bottom: 14px;
+  }
+
+  .tab-btn {
+    padding: 10px 4px;
+    font-size: 0.83rem;
+    gap: 4px;
   }
 
   .quick-add {
@@ -2503,18 +2608,79 @@ body:has(.modal-backdrop) {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     padding-bottom: 2px;
+    max-width: 100%;
   }
 
   .filter-pill {
     flex-shrink: 0;
   }
 
+  .item-row {
+    padding: 12px 13px;
+    gap: 11px;
+  }
+
+  .bulk-bar {
+    padding: 10px 10px 10px 14px;
+    gap: 8px;
+  }
+
+  .total-banner {
+    padding: 14px 16px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .total-banner > div {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
   .section-card {
     padding: 16px;
   }
 
+  .section-toggle-btn {
+    gap: 10px;
+  }
+
+  .section-toggle-right {
+    gap: 7px;
+  }
+
+  .expense-row-btn {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+
+  .expense-info {
+    gap: 8px;
+  }
+
+  .expense-amount {
+    font-size: 0.9rem;
+  }
+
+  .breakdown-panel {
+    margin: 0 0 12px 0;
+  }
+
+  .share-actions-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .share-actions-row .btn {
+    width: 100%;
+  }
+
   .form-grid-2 {
     grid-template-columns: 1fr;
+  }
+
+  .per-item-input {
+    width: 96px;
   }
 
   /* Native-feeling bottom-sheet modal on mobile */
@@ -2572,6 +2738,30 @@ body:has(.modal-backdrop) {
     bottom: calc(18px + env(safe-area-inset-bottom));
     max-width: calc(100vw - 28px);
     text-align: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .topbar-actions .btn-sm {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .identity-select {
+    max-width: 82px;
+  }
+
+  .tab-btn {
+    font-size: 0.78rem;
+  }
+
+  .event-hero-stats {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .hero-right-stat {
+    text-align: left;
   }
 }
 
