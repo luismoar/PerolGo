@@ -484,6 +484,11 @@ function confirmDeleteItem() {
             <span v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
               {{ participantMap.get(item.assigned_to_id)?.name }}
             </span>
+          </div>
+          <div
+            v-if="splitBadgeLabel(item) || (item.purchase_group_id && groupTotals.get(item.purchase_group_id))"
+            class="item-badges"
+          >
             <span v-if="splitBadgeLabel(item)" class="pill pill-accent">
               {{ splitBadgeLabel(item) }}
             </span>

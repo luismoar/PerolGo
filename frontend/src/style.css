@@ -622,6 +622,9 @@ button {
 .item-title {
   font-weight: 650;
   font-size: 0.98rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .item-row.purchased .item-title {
@@ -632,10 +635,20 @@ button {
 .item-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 3px;
   font-size: 0.84rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
   flex-wrap: wrap;
 }
 
