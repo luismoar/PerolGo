@@ -40,21 +40,21 @@ const isIos = computed(() => {
           <span class="onboarding-num">1</span>
           <div>
             <strong>Crea un evento o entra con código</strong>
-            <p>Solo ves los eventos cuyo código guardas en este navegador.</p>
+            <p>Solo ves los eventos cuyo código guardas. Elige <em>Soy…</em> para ver tu resumen y filtrar lo tuyo.</p>
           </div>
         </li>
         <li>
           <span class="onboarding-num accent">2</span>
           <div>
-            <strong>Anota la compra</strong>
-            <p>Pulsa varios checkboxes para meter un ticket conjunto y elige si participan todos o solo algunos.</p>
+            <strong>Anota la compra y los tickets</strong>
+            <p>Marca varios artículos para un ticket conjunto y, si solo participan algunos, pon el precio y quién participa en cada uno.</p>
           </div>
         </li>
         <li>
           <span class="onboarding-num">3</span>
           <div>
-            <strong>Cuadra y salda</strong>
-            <p>Calculamos el mínimo número de pagos. Toca a una persona para ver su desglose y pulsa <em>Saldar</em>.</p>
+            <strong>Cuadra, salda y avisa</strong>
+            <p>Calculamos el mínimo número de pagos. Revisa el balance, pulsa <em>Saldar</em> y avisa por WhatsApp en un toque.</p>
           </div>
         </li>
       </ol>
