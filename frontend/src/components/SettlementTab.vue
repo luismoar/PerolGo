@@ -614,7 +614,6 @@ function submitDirectExpense() {
                         <ul class="breakdown-list">
                           <li v-for="it in exp.items" :key="it.id">
                             <span>{{ it.title }}</span>
-                            <strong>{{ formatCurrency(it.amount_cents, settlement.currency) }}</strong>
                           </li>
                         </ul>
                         <div class="ticket-actions">
