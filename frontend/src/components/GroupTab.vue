@@ -122,7 +122,7 @@ function confirmDeleteEvent() {
       <div v-else class="participant-list">
         <div v-for="p in event.participants" :key="p.id" class="balance-row-compact">
           <div class="balance-person">
-            <span class="avatar avatar-sm" :style="{ background: p.color }">
+            <span class="avatar avatar-sm">
               {{ getInitials(p.name) }}
             </span>
             <span>{{ p.name }}</span>

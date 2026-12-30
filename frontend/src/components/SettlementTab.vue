@@ -596,7 +596,7 @@ function submitDirectExpense() {
                     @click="toggleExpand(b.participant_id)"
                   >
                     <div class="balance-person">
-                      <span class="avatar avatar-sm" :style="{ background: b.color }">
+                      <span class="avatar avatar-sm">
                         {{ getInitials(b.name) }}
                       </span>
                       <div style="display: flex; flex-direction: column; line-height: 1.25; text-align: left">
@@ -676,7 +676,7 @@ function submitDirectExpense() {
                     @click="toggleExpenseExpand(exp)"
                   >
                     <div class="expense-info">
-                      <span class="avatar avatar-sm" :style="{ background: exp.payer_color }">
+                      <span class="avatar avatar-sm">
                         {{ getInitials(exp.payer_name) }}
                       </span>
                       <div class="expense-meta">
