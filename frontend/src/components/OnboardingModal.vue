@@ -86,14 +86,6 @@ const isIos = computed(() => {
         <button type="button" class="btn btn-primary" @click="emit('close')">
           Empezar
         </button>
-        <a
-          href="/perolgo-promo.mp4"
-          target="_blank"
-          rel="noopener"
-          class="btn btn-ghost btn-sm onboarding-video-link"
-        >
-          Ver vídeo explicativo
-        </a>
       </div>
     </div>
   </div>

@@ -2465,11 +2465,6 @@ body:has(.modal-backdrop) {
   min-height: 44px;
 }
 
-.onboarding-video-link {
-  text-decoration: none;
-  justify-content: center;
-}
-
 /* Toast */
 .toast {
   position: fixed;
