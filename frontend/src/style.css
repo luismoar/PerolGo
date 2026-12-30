@@ -20,22 +20,24 @@
   --text-muted: #555863;
   --text-soft: #858894;
 
-  /* Signature Signal Vermilion */
-  --primary: #ff4419;
-  --primary-hover: #e5350c;
-  --primary-soft: rgba(255, 68, 25, 0.1);
-  --primary-glow: rgba(255, 68, 25, 0.26);
+  /* Signature Verde Saldar (Exact Slide-to-Settle Mint-Sage) */
+  --primary: #8fd9b5;
+  --primary-hover: #7bcca4;
+  --primary-on: #101114;
+  --primary-text: #2e8a5f;
+  --primary-soft: rgba(143, 217, 181, 0.28);
+  --primary-glow: rgba(114, 198, 158, 0.36);
 
-  --accent: #ff4419;
-  --accent-hover: #e5350c;
-  --accent-tint: rgba(255, 68, 25, 0.1);
+  --accent: #8fd9b5;
+  --accent-hover: #7bcca4;
+  --accent-tint: rgba(143, 217, 181, 0.28);
 
   /* Financial Semantics */
-  --positive: #007d42;
+  --positive: #1f6b47;
   --positive-bright: #00a859;
-  --positive-soft: rgba(0, 168, 89, 0.11);
-  --negative: #d93514;
-  --negative-soft: rgba(255, 68, 25, 0.1);
+  --positive-soft: rgba(143, 217, 181, 0.26);
+  --negative: #c83e37;
+  --negative-soft: rgba(200, 62, 55, 0.1);
   --amber-soft: rgba(232, 152, 16, 0.13);
   --amber-ink: #9c5e00;
 
@@ -153,7 +155,7 @@ button {
   width: 420px;
   height: 420px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 68, 25, 0.1) 0%, rgba(255, 68, 25, 0) 68%);
+  background: radial-gradient(circle, rgba(143, 217, 181, 0.24) 0%, rgba(143, 217, 181, 0) 68%);
 }
 
 /* ==========================================================================
@@ -208,7 +210,7 @@ button {
 }
 
 .brand-dot {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .topbar-actions {
@@ -260,7 +262,7 @@ button {
 .btn-primary,
 .btn-accent {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--primary-on);
   box-shadow: 0 8px 20px var(--primary-glow);
 }
 
@@ -317,11 +319,11 @@ button {
 .btn-danger-solid {
   background: var(--negative);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(217, 53, 20, 0.25);
+  box-shadow: 0 6px 16px rgba(200, 62, 55, 0.24);
 }
 
 .btn-danger-solid:hover:not(:disabled) {
-  background: #ba2a0d;
+  background: #b0322c;
 }
 
 .btn-sm {
@@ -542,7 +544,7 @@ button {
   width: 195px;
   height: 195px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 68, 25, 0.34) 0%, rgba(255, 68, 25, 0) 68%);
+  background: radial-gradient(circle, rgba(143, 217, 181, 0.32) 0%, rgba(143, 217, 181, 0) 68%);
   pointer-events: none;
 }
 
@@ -786,7 +788,7 @@ button {
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--primary);
-  color: #ffffff;
+  color: var(--primary-on);
   font-size: 0.65rem;
   font-weight: 800;
   display: inline-grid;
@@ -832,7 +834,7 @@ button {
   width: 230px;
   height: 230px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 68, 25, 0.34) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(143, 217, 181, 0.32) 0%, transparent 68%);
   pointer-events: none;
 }
 
@@ -866,8 +868,8 @@ button {
   letter-spacing: 0.08em;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 68, 25, 0.2);
-  color: #ff9175;
+  background: rgba(143, 217, 181, 0.18);
+  color: #a3e0c3;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -990,7 +992,7 @@ button {
 
 .tab-btn.active .tab-badge {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* ==========================================================================
@@ -1091,8 +1093,8 @@ button {
 
 .item-row.selectable-row.selected {
   border-color: var(--primary);
-  background: linear-gradient(90deg, rgba(255, 68, 25, 0.08), var(--surface) 58%);
-  box-shadow: 0 8px 22px rgba(255, 68, 25, 0.12);
+  background: linear-gradient(90deg, rgba(143, 217, 181, 0.24), var(--surface) 58%);
+  box-shadow: 0 8px 22px rgba(114, 198, 158, 0.18);
 }
 
 .check-btn {
@@ -1104,7 +1106,7 @@ button {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: #ffffff;
+  color: var(--primary-on);
   transition: all 0.26s var(--ease-spring);
 }
 
@@ -1113,14 +1115,16 @@ button {
 }
 
 .check-btn.checked {
-  background: var(--positive-bright);
-  border-color: var(--positive-bright);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-on);
   border-radius: 50%;
 }
 
 .check-btn.select-check.checked {
   background: var(--primary);
   border-color: var(--primary);
+  color: var(--primary-on);
   border-radius: 8px;
   transform: scale(1.08);
 }
@@ -1194,14 +1198,14 @@ button {
   font-weight: 700;
   letter-spacing: -0.015em;
   box-shadow:
-    0 16px 34px rgba(255, 68, 25, 0.36),
+    0 16px 34px rgba(114, 198, 158, 0.4),
     0 4px 12px rgba(16, 17, 20, 0.14);
 }
 
 .fab-add:hover:not(:disabled) {
   transform: translateX(-50%) translateY(-2px);
   box-shadow:
-    0 20px 40px rgba(255, 68, 25, 0.42),
+    0 20px 40px rgba(114, 198, 158, 0.48),
     0 6px 14px rgba(16, 17, 20, 0.16);
 }
 
@@ -1569,7 +1573,7 @@ button {
     90deg,
     var(--text-soft) 0%,
     var(--text) 44%,
-    var(--primary) 52%,
+    var(--primary-text) 52%,
     var(--text-soft) 100%
   );
   background-size: 220% 100%;
@@ -1908,7 +1912,7 @@ button {
   width: 180px;
   height: 180px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 68, 25, 0.28) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(143, 217, 181, 0.3) 0%, transparent 68%);
   pointer-events: none;
 }
 
@@ -1986,7 +1990,7 @@ button {
   padding: 5px 11px;
   border-radius: var(--radius-pill);
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: 0.82rem;
   font-weight: 650;
 }
@@ -2061,7 +2065,7 @@ button {
 .split-chip.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: #ffffff;
+  color: var(--primary-on);
 }
 
 .per-item-note {
@@ -2135,8 +2139,8 @@ button {
 .notice-box {
   padding: 12px 15px;
   border-radius: var(--radius-md);
-  background: var(--primary-soft);
-  color: #a82809;
+  background: var(--negative-soft);
+  color: var(--negative);
   font-size: 0.86rem;
   margin-bottom: 14px;
 }
@@ -2309,6 +2313,7 @@ body:has(.modal-backdrop) {
 
 .onboarding-num.accent {
   background: var(--primary);
+  color: var(--primary-on);
 }
 
 .pwa-tip {
@@ -2319,13 +2324,13 @@ body:has(.modal-backdrop) {
   padding: 12px 14px;
   border-radius: 18px;
   background: var(--primary-soft);
-  border: 1px solid rgba(255, 68, 25, 0.16);
+  border: 1px solid rgba(114, 198, 158, 0.36);
   color: var(--text);
   font-size: 0.82rem;
 }
 
 .pwa-tip strong {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .pwa-tip p {
@@ -2775,7 +2780,7 @@ body:has(.modal-backdrop) {
   .modal-delete-btn {
     width: 100%;
     min-height: 42px;
-    border: 1px solid rgba(217, 53, 20, 0.22);
+    border: 1px solid rgba(200, 62, 55, 0.22);
     background: var(--negative-soft);
     color: var(--negative);
   }

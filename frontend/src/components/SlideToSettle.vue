@@ -29,7 +29,7 @@ function spawnSparks() {
   const rect = track.getBoundingClientRect()
   const cx = rect.right - THUMB_SIZE / 2 - PADDING
   const cy = rect.top + rect.height / 2
-  const colors = ['#00A859', '#FF4419', '#101114', '#19CF78']
+  const colors = ['#8FD9B5', '#00A859', '#101114', '#A3E0C3']
   for (let i = 0; i < 12; i++) {
     const spark = document.createElement('div')
     spark.className = 'settle-spark'
