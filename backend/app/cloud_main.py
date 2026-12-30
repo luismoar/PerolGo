@@ -337,7 +337,11 @@ def lookup_events(payload: EventLookupRequest) -> list[EventSummary]:
         for ev in events_sorted:
             items = ev.get("items", [])
             purchased = [i for i in items if i["purchased"]]
-            total_cents = sum(i["amount_cents"] for i in purchased if i["paid_by_id"] is not None)
+            total_cents = sum(
+                i["amount_cents"]
+                for i in purchased
+                if i.get("item_type", "buy") != "bring" and i["paid_by_id"] is not None
+            )
             summaries.append(
                 EventSummary(
                     id=ev["id"],
@@ -507,8 +511,12 @@ def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
         _validate_participant(ev, payload.assigned_to_id)
         _validate_participant(ev, payload.paid_by_id)
         split_ids = _validate_split_ids(ev, payload.split_between_ids)
-        paid_by_id = payload.paid_by_id
-        if payload.purchased and paid_by_id is None:
+        is_bring = payload.item_type == "bring"
+        paid_by_id = None if is_bring else payload.paid_by_id
+        amount_cents = 0 if is_bring else payload.amount_cents
+        if is_bring:
+            split_ids = None
+        elif payload.purchased and paid_by_id is None:
             paid_by_id = payload.assigned_to_id
         iid = meta["next_item_id"]
         meta["next_item_id"] += 1
@@ -516,13 +524,14 @@ def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
             "id": iid,
             "event_id": event_id,
             "title": payload.title,
+            "item_type": payload.item_type,
             "category": payload.category.strip() or "Varios",
             "quantity": payload.quantity.strip(),
             "notes": payload.notes.strip(),
             "assigned_to_id": payload.assigned_to_id,
             "purchased": payload.purchased,
             "paid_by_id": paid_by_id,
-            "amount_cents": payload.amount_cents,
+            "amount_cents": amount_cents,
             "split_between_ids": split_ids,
             "created_at": _utc_iso(),
         }
@@ -539,6 +548,8 @@ def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListIte
         if item is None:
             raise HTTPException(status_code=404, detail="Artículo no encontrado.")
         data = payload.model_dump(exclude_unset=True)
+        if "item_type" in data and data["item_type"] is not None:
+            item["item_type"] = data["item_type"]
         if "assigned_to_id" in data:
             _validate_participant(ev, data["assigned_to_id"])
             item["assigned_to_id"] = data["assigned_to_id"]
@@ -559,11 +570,22 @@ def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListIte
             item["amount_cents"] = data["amount_cents"]
         if "purchased" in data and data["purchased"] is not None:
             item["purchased"] = data["purchased"]
-            if item["purchased"] and item["paid_by_id"] is None and item["assigned_to_id"] is not None:
+            if (
+                item.get("item_type", "buy") != "bring"
+                and item["purchased"]
+                and item["paid_by_id"] is None
+                and item["assigned_to_id"] is not None
+            ):
                 item["paid_by_id"] = item["assigned_to_id"]
             if not item["purchased"]:
                 item["purchase_group_id"] = None
                 item["purchase_group_label"] = None
+        if item.get("item_type", "buy") == "bring":
+            item["paid_by_id"] = None
+            item["amount_cents"] = 0
+            item["purchase_group_id"] = None
+            item["purchase_group_label"] = None
+            item["split_between_ids"] = None
         _save_event_doc(ev)
         return ListItemRead.model_validate(item)
 
@@ -581,6 +603,11 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
             raise HTTPException(
                 status_code=400,
                 detail="Uno o más artículos seleccionados no pertenecen a este evento.",
+            )
+        if any(i.get("item_type", "buy") == "bring" for i in matched):
+            raise HTTPException(
+                status_code=400,
+                detail="Solo se pueden registrar compras conjuntas en artículos de la lista de compra.",
             )
 
         matched.sort(key=lambda i: i["id"])
@@ -655,7 +682,11 @@ def get_settlement(event_id: int) -> SettlementResponse:
     with _lock:
         ev = _get_event_doc(event_id)
         participants = sorted(ev["participants"], key=lambda p: p["id"])
-        items = [i for i in ev["items"] if i["purchased"]]
+        items = [
+            i
+            for i in ev["items"]
+            if i["purchased"] and i.get("item_type", "buy") != "bring"
+        ]
         payments = sorted(
             ev.get("payments", []),
             key=lambda p: (p["created_at"], p["id"]),

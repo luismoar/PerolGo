@@ -65,6 +65,7 @@ class ListItem(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     event_id: int = Field(foreign_key="events.id", index=True)
     title: str = Field(min_length=1, max_length=140)
+    item_type: str = Field(default="buy", max_length=16)
     category: str = Field(default="Comida", max_length=40)
     quantity: str = Field(default="", max_length=40)
     notes: str = Field(default="", max_length=300)

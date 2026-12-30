@@ -1,6 +1,9 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ItemType = Literal["buy", "bring"]
 
 
 class ParticipantCreate(BaseModel):
@@ -28,6 +31,7 @@ class ParticipantRead(BaseModel):
 
 class ListItemCreate(BaseModel):
     title: str = Field(min_length=1, max_length=140)
+    item_type: ItemType = "buy"
     category: str = Field(default="Comida", max_length=40)
     quantity: str = Field(default="", max_length=40)
     notes: str = Field(default="", max_length=300)
@@ -48,6 +52,7 @@ class ListItemCreate(BaseModel):
 
 class ListItemUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=140)
+    item_type: ItemType | None = None
     category: str | None = Field(default=None, max_length=40)
     quantity: str | None = Field(default=None, max_length=40)
     notes: str | None = Field(default=None, max_length=300)
@@ -74,6 +79,7 @@ class ListItemRead(BaseModel):
     id: int
     event_id: int
     title: str
+    item_type: ItemType = "buy"
     category: str
     quantity: str
     notes: str

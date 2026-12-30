@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ITEM_CATEGORIES, type EventDetail, type ListItem } from '../types'
+import { ITEM_CATEGORIES, type EventDetail, type ItemType, type ListItem } from '../types'
 import { centsToInputValue, formatCurrency, parseEuroToCents } from '../utils/format'
 import ConfirmModal from './ConfirmModal.vue'
 
@@ -14,6 +14,7 @@ const emit = defineEmits<{
   addItem: [
     payload: {
       title: string
+      item_type?: ItemType
       category: string
       quantity?: string
       assigned_to_id?: number | null
@@ -23,6 +24,7 @@ const emit = defineEmits<{
     itemId: number,
     payload: {
       title?: string
+      item_type?: ItemType
       category?: string
       quantity?: string
       notes?: string
@@ -47,13 +49,20 @@ const emit = defineEmits<{
   ]
 }>()
 
+function getItemType(item: ListItem): ItemType {
+  return item.item_type === 'bring' ? 'bring' : 'buy'
+}
+
 const showAddModal = ref(false)
 const addTitleInput = ref<HTMLInputElement | null>(null)
+const newItemType = ref<ItemType>('buy')
 const newTitle = ref('')
 const newQuantity = ref('')
 const newAssignedId = ref<string>('')
 
 function openAddModal() {
+  // Always default to "Compra" when opening the modal
+  newItemType.value = 'buy'
   newTitle.value = ''
   newQuantity.value = ''
   newAssignedId.value = ''
@@ -67,11 +76,23 @@ function closeAddModal() {
   showAddModal.value = false
 }
 
-const statusFilter = ref<'all' | 'pending' | 'purchased' | 'mine'>('all')
+const listMode = ref<ItemType>('buy')
+const onlyMine = ref(false)
+
+function setListMode(mode: ItemType) {
+  listMode.value = mode
+  selectedIds.value = []
+}
+
+function toggleOnlyMine() {
+  onlyMine.value = !onlyMine.value
+  selectedIds.value = []
+}
 
 // Single purchase / edit modal
 const modalItem = ref<ListItem | null>(null)
 const modalMode = ref<'purchase' | 'edit'>('purchase')
+const formItemType = ref<ItemType>('buy')
 const formTitle = ref('')
 const formCategory = ref('Comida')
 const formQuantity = ref('')
@@ -84,7 +105,7 @@ const formPurchased = ref(false)
 const formSplitMode = ref<'all' | 'custom'>('all')
 const formSplitIds = ref<number[]>([])
 
-// Direct checkbox selection (2+ items -> collective ticket)
+// Direct checkbox selection (2+ items -> collective ticket, Compra only)
 const selectedIds = ref<number[]>([])
 const showBulkModal = ref(false)
 const bulkAmount = ref('')
@@ -109,7 +130,7 @@ const participantMap = computed(() => {
 const groupTotals = computed(() => {
   const totals = new Map<string, { total: number; count: number; label: string }>()
   for (const item of props.event.items) {
-    if (item.purchased && item.purchase_group_id) {
+    if (getItemType(item) === 'buy' && item.purchased && item.purchase_group_id) {
       const existing = totals.get(item.purchase_group_id) ?? {
         total: 0,
         count: 0,
@@ -123,25 +144,24 @@ const groupTotals = computed(() => {
   return totals
 })
 
-const pendingCount = computed(() => props.event.items.filter((i) => !i.purchased).length)
-const purchasedCount = computed(() => props.event.items.filter((i) => i.purchased).length)
+const buyItems = computed(() => props.event.items.filter((item) => getItemType(item) === 'buy'))
+const bringItems = computed(() => props.event.items.filter((item) => getItemType(item) === 'bring'))
+const activeModeItems = computed(() => (listMode.value === 'bring' ? bringItems.value : buyItems.value))
 
 const mineCount = computed(() =>
-  props.myParticipantId
-    ? props.event.items.filter((item) => item.assigned_to_id === props.myParticipantId).length
+  props.myParticipantId !== null
+    ? activeModeItems.value.filter((item) => item.assigned_to_id === props.myParticipantId).length
     : 0,
 )
 
-const filteredItems = computed(() =>
-  props.event.items.filter((item) => {
-    if (statusFilter.value === 'pending' && item.purchased) return false
-    if (statusFilter.value === 'purchased' && !item.purchased) return false
-    if (statusFilter.value === 'mine') {
-      return props.myParticipantId !== null && item.assigned_to_id === props.myParticipantId
-    }
-    return true
-  }),
-)
+const filteredItems = computed(() => {
+  if (!onlyMine.value) return activeModeItems.value
+  if (props.myParticipantId === null) return []
+  return activeModeItems.value.filter((item) => item.assigned_to_id === props.myParticipantId)
+})
+
+const pendingItems = computed(() => filteredItems.value.filter((item) => !item.purchased))
+const doneItems = computed(() => filteredItems.value.filter((item) => item.purchased))
 
 const selectedItems = computed(() =>
   props.event.items.filter((item) => selectedIds.value.includes(item.id)),
@@ -323,15 +343,35 @@ function submitBulkPurchase() {
   clearSelection()
 }
 
+const listSections = computed(() => {
+  const sections: Array<{ key: 'pending' | 'done'; divider: string | null; items: ListItem[] }> = []
+  if (pendingItems.value.length > 0) {
+    sections.push({ key: 'pending', divider: null, items: pendingItems.value })
+  }
+  if (doneItems.value.length > 0) {
+    const label = listMode.value === 'bring' ? 'Listos' : 'Comprados'
+    sections.push({
+      key: 'done',
+      divider: `${label} · ${doneItems.value.length}`,
+      items: doneItems.value,
+    })
+  }
+  return sections
+})
+
 function handleQuickAdd() {
   const title = newTitle.value.trim()
   if (!title) return
+  const targetType = newItemType.value
   emit('addItem', {
     title,
+    item_type: targetType,
     category: 'Comida',
     quantity: newQuantity.value.trim(),
     assigned_to_id: newAssignedId.value ? Number(newAssignedId.value) : null,
   })
+  listMode.value = targetType
+  selectedIds.value = []
   newTitle.value = ''
   newQuantity.value = ''
   newAssignedId.value = ''
@@ -339,6 +379,10 @@ function handleQuickAdd() {
 }
 
 function handleTogglePurchased(item: ListItem) {
+  if (getItemType(item) === 'bring') {
+    emit('updateItem', item.id, { purchased: !item.purchased })
+    return
+  }
   if (!item.purchased) {
     toggleSelectItem(item.id)
     return
@@ -349,7 +393,7 @@ function handleTogglePurchased(item: ListItem) {
 }
 
 function handleRowClick(item: ListItem) {
-  if (hasSelection.value) {
+  if (getItemType(item) === 'buy' && hasSelection.value) {
     if (!item.purchased) {
       toggleSelectItem(item.id)
     }
@@ -361,6 +405,7 @@ function handleRowClick(item: ListItem) {
 function openModal(item: ListItem, mode: 'purchase' | 'edit') {
   modalItem.value = item
   modalMode.value = mode
+  formItemType.value = mode === 'purchase' ? 'buy' : getItemType(item)
   formTitle.value = item.title
   formCategory.value = item.category
   formQuantity.value = item.quantity
@@ -388,6 +433,20 @@ function closeModal() {
 
 function submitModal() {
   if (!modalItem.value) return
+  if (modalMode.value === 'edit' && formItemType.value === 'bring') {
+    formError.value = ''
+    emit('updateItem', modalItem.value.id, {
+      title: formTitle.value.trim() || modalItem.value.title,
+      item_type: 'bring',
+      quantity: formQuantity.value.trim(),
+      notes: formNotes.value.trim(),
+      assigned_to_id: formAssignedId.value ? Number(formAssignedId.value) : null,
+      purchased: formPurchased.value,
+    })
+    closeModal()
+    return
+  }
+
   const isPurchased = modalMode.value === 'purchase' ? true : formPurchased.value
   if (isPurchased && !formPaidById.value) {
     formError.value = 'El pagador es obligatorio.'
@@ -396,6 +455,7 @@ function submitModal() {
   formError.value = ''
   emit('updateItem', modalItem.value.id, {
     title: formTitle.value.trim() || modalItem.value.title,
+    item_type: 'buy',
     category: formCategory.value,
     quantity: formQuantity.value.trim(),
     notes: formNotes.value.trim(),
@@ -426,48 +486,70 @@ function confirmDeleteItem() {
 
 <template>
   <div class="list-tab-wrap" :class="{ 'has-bulk-bar': hasSelection }">
-    <!-- Compact Filters + Multi-select toggle -->
+    <!-- List mode switcher (Compra | A llevar) + independent "Me toca a mí" filter -->
     <div class="list-tools">
-      <div class="filter-pills">
+      <div class="list-mode-switch" role="tablist" aria-label="Tipo de lista">
+        <span
+          class="list-mode-thumb"
+          :style="{ transform: listMode === 'bring' ? 'translateX(100%)' : 'translateX(0%)' }"
+          aria-hidden="true"
+        />
         <button
           type="button"
-          class="filter-pill"
-          :class="{ active: statusFilter === 'all' }"
-          @click="statusFilter = 'all'"
+          role="tab"
+          :aria-selected="listMode === 'buy'"
+          class="list-mode-btn"
+          :class="{ active: listMode === 'buy' }"
+          @click="setListMode('buy')"
         >
-          Todos ({{ event.items.length }})
+          Compra
+          <span class="list-mode-count">{{ buyItems.length }}</span>
         </button>
         <button
           type="button"
-          class="filter-pill"
-          :class="{ active: statusFilter === 'pending' }"
-          @click="statusFilter = 'pending'"
+          role="tab"
+          :aria-selected="listMode === 'bring'"
+          class="list-mode-btn"
+          :class="{ active: listMode === 'bring' }"
+          @click="setListMode('bring')"
         >
-          Pendientes ({{ pendingCount }})
-        </button>
-        <button
-          type="button"
-          class="filter-pill"
-          :class="{ active: statusFilter === 'purchased' }"
-          @click="statusFilter = 'purchased'"
-        >
-          Comprados ({{ purchasedCount }})
-        </button>
-        <button
-          v-if="event.participants.length > 0"
-          type="button"
-          class="filter-pill"
-          :class="{ active: statusFilter === 'mine' }"
-          @click="statusFilter = 'mine'"
-        >
-          Me toca a mí<template v-if="myParticipantId !== null"> ({{ mineCount }})</template>
+          A llevar
+          <span class="list-mode-count">{{ bringItems.length }}</span>
         </button>
       </div>
+
+      <button
+        v-if="event.participants.length > 0"
+        type="button"
+        class="mine-toggle"
+        :class="{ active: onlyMine }"
+        :aria-pressed="onlyMine"
+        @click="toggleOnlyMine"
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+        <span>Me toca a mí</span>
+        <span v-if="myParticipantId !== null" class="mine-toggle-count">({{ mineCount }})</span>
+      </button>
     </div>
 
     <!-- Inline identity picker if user taps "Me toca a mí" before choosing who they are -->
-    <div v-if="statusFilter === 'mine' && myParticipantId === null" class="card empty-state" style="padding: 24px 18px">
-      <p style="margin-bottom: 12px">Elige quién eres para ver tus artículos asignados:</p>
+    <div v-if="onlyMine && myParticipantId === null" class="card empty-state" style="padding: 24px 18px">
+      <p style="margin-bottom: 12px">
+        Elige quién eres para ver qué te toca {{ listMode === 'bring' ? 'llevar' : 'comprar' }}:
+      </p>
       <div class="split-chips" style="justify-content: center">
         <button
           v-for="p in event.participants"
@@ -481,109 +563,151 @@ function confirmDeleteItem() {
       </div>
     </div>
 
-    <!-- Items -->
+    <!-- Empty state -->
     <div v-else-if="filteredItems.length === 0" class="card empty-state" style="padding: 32px 18px">
       <p>
         {{
-          statusFilter === 'mine'
-            ? 'No tienes ningún artículo asignado todavía.'
-            : 'No hay artículos aquí.'
+          onlyMine
+            ? listMode === 'bring'
+              ? 'No tienes nada asignado para llevar todavía.'
+              : 'No tienes ningún artículo asignado para comprar.'
+            : listMode === 'bring'
+              ? 'Aún no hay cosas para llevar de casa.'
+              : 'No hay artículos en la lista de compra.'
         }}
       </p>
     </div>
 
+    <!-- Items (pending first, checked moved to bottom) -->
     <div v-else class="item-list">
-      <div
-        v-for="item in filteredItems"
-        :key="item.id"
-        class="card item-row"
-        :class="{
-          purchased: item.purchased,
-          'selectable-row': !hasSelection || !item.purchased,
-          'select-disabled': hasSelection && item.purchased,
-          selected: !item.purchased && isSelected(item.id),
-        }"
-        @click="handleRowClick(item)"
-      >
-        <button
-          type="button"
-          class="check-btn"
-          :class="{
-            checked: !item.purchased ? isSelected(item.id) : item.purchased,
-            'select-check': !item.purchased && isSelected(item.id),
-          }"
-          :disabled="hasSelection && item.purchased"
-          :aria-label="
-            item.purchased
-              ? hasSelection
-                ? `${item.title} ya está comprado`
-                : `Marcar ${item.title} como pendiente`
-              : isSelected(item.id)
-                ? `Deseleccionar ${item.title}`
-                : `Seleccionar ${item.title}`
-          "
-          @click.stop="handleTogglePurchased(item)"
-        >
-          <svg
-            v-if="!item.purchased ? isSelected(item.id) : item.purchased"
-            width="14"
-            height="14"
-            viewBox="0 0 20 20"
-            fill="none"
-          >
-            <path
-              d="M4 10.5L8 14.5L16 6"
-              stroke="currentColor"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-
-        <div class="item-main">
-          <div class="item-title">{{ item.title }}</div>
-          <div class="item-meta">
-            <span v-if="item.quantity">{{ item.quantity }}</span>
-            <span v-if="item.purchased && item.paid_by_id && participantMap.get(item.paid_by_id)">
-              Pagó {{ participantMap.get(item.paid_by_id)?.name }}
-            </span>
-            <span v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
-              {{ participantMap.get(item.assigned_to_id)?.name }}
-            </span>
-          </div>
-          <div
-            v-if="splitBadgeLabel(item) || (item.purchase_group_id && groupTotals.get(item.purchase_group_id))"
-            class="item-badges"
-          >
-            <span v-if="splitBadgeLabel(item)" class="pill pill-accent">
-              {{ splitBadgeLabel(item) }}
-            </span>
-            <span
-              v-if="item.purchase_group_id && groupTotals.get(item.purchase_group_id)"
-              class="pill pill-primary"
-            >
-              {{ groupTotals.get(item.purchase_group_id)?.label }} ·
-              {{ formatCurrency(groupTotals.get(item.purchase_group_id)?.total ?? 0, event.currency) }}
-            </span>
-          </div>
+      <template v-for="section in listSections" :key="section.key">
+        <div v-if="section.divider" class="done-divider">
+          {{ section.divider }}
         </div>
 
-        <span v-if="item.purchased" class="item-amount">
-          {{ formatCurrency(item.amount_cents, event.currency) }}
-        </span>
-        <button
-          v-else-if="!hasSelection"
-          type="button"
-          class="btn btn-secondary btn-sm"
-          @click.stop="openModal(item, 'purchase')"
+        <div
+          v-for="item in section.items"
+          :key="item.id"
+          class="card item-row"
+          :class="{
+            purchased: item.purchased,
+            'selectable-row': getItemType(item) === 'bring' || !hasSelection || !item.purchased,
+            'select-disabled': getItemType(item) === 'buy' && hasSelection && item.purchased,
+            selected: getItemType(item) === 'buy' && !item.purchased && isSelected(item.id),
+          }"
+          @click="handleRowClick(item)"
         >
-          Comprar
-        </button>
-      </div>
+          <button
+            type="button"
+            class="check-btn"
+            :class="{
+              checked:
+                getItemType(item) === 'bring'
+                  ? item.purchased
+                  : !item.purchased
+                    ? isSelected(item.id)
+                    : item.purchased,
+              'select-check': getItemType(item) === 'buy' && !item.purchased && isSelected(item.id),
+            }"
+            :disabled="getItemType(item) === 'buy' && hasSelection && item.purchased"
+            :aria-label="
+              getItemType(item) === 'bring'
+                ? item.purchased
+                  ? `Marcar ${item.title} como pendiente`
+                  : `Marcar ${item.title} como listo`
+                : item.purchased
+                  ? hasSelection
+                    ? `${item.title} ya está comprado`
+                    : `Marcar ${item.title} como pendiente`
+                  : isSelected(item.id)
+                    ? `Deseleccionar ${item.title}`
+                    : `Seleccionar ${item.title}`
+            "
+            @click.stop="handleTogglePurchased(item)"
+          >
+            <svg
+              v-if="
+                getItemType(item) === 'bring'
+                  ? item.purchased
+                  : !item.purchased
+                    ? isSelected(item.id)
+                    : item.purchased
+              "
+              width="14"
+              height="14"
+              viewBox="0 0 20 20"
+              fill="none"
+            >
+              <path
+                d="M4 10.5L8 14.5L16 6"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+
+          <div class="item-main">
+            <div class="item-title">{{ item.title }}</div>
+            <div class="item-meta">
+              <span v-if="item.quantity">{{ item.quantity }}</span>
+              <template v-if="getItemType(item) === 'bring'">
+                <span v-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
+                  Lleva {{ participantMap.get(item.assigned_to_id)?.name }}
+                </span>
+                <span v-else>Sin asignar</span>
+              </template>
+              <template v-else>
+                <span v-if="item.purchased && item.paid_by_id && participantMap.get(item.paid_by_id)">
+                  Pagó {{ participantMap.get(item.paid_by_id)?.name }}
+                </span>
+                <span v-else-if="item.assigned_to_id && participantMap.get(item.assigned_to_id)">
+                  {{ participantMap.get(item.assigned_to_id)?.name }}
+                </span>
+              </template>
+            </div>
+            <div
+              v-if="
+                getItemType(item) === 'buy' &&
+                (splitBadgeLabel(item) || (item.purchase_group_id && groupTotals.get(item.purchase_group_id)))
+              "
+              class="item-badges"
+            >
+              <span v-if="splitBadgeLabel(item)" class="pill pill-accent">
+                {{ splitBadgeLabel(item) }}
+              </span>
+              <span
+                v-if="item.purchase_group_id && groupTotals.get(item.purchase_group_id)"
+                class="pill pill-primary"
+              >
+                {{ groupTotals.get(item.purchase_group_id)?.label }} ·
+                {{ formatCurrency(groupTotals.get(item.purchase_group_id)?.total ?? 0, event.currency) }}
+              </span>
+            </div>
+          </div>
+
+          <template v-if="getItemType(item) === 'bring'">
+            <span v-if="item.purchased" class="pill pill-positive">✓ Listo</span>
+          </template>
+          <template v-else>
+            <span v-if="item.purchased" class="item-amount">
+              {{ formatCurrency(item.amount_cents, event.currency) }}
+            </span>
+            <button
+              v-else-if="!hasSelection"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              @click.stop="openModal(item, 'purchase')"
+            >
+              Comprar
+            </button>
+          </template>
+        </div>
+      </template>
     </div>
 
-    <!-- Floating Signal Vermilion Add Button (only mounted inside Lista tab) -->
+    <!-- Floating Add Button (only mounted inside Lista tab) -->
     <Teleport to="body">
       <Transition name="dock-pop" appear>
         <button
@@ -611,7 +735,7 @@ function confirmDeleteItem() {
       </Transition>
     </Teleport>
 
-    <!-- Add New Item Modal -->
+    <!-- Add New Item Modal (always defaults to Compra on open) -->
     <div
       v-if="showAddModal"
       class="modal-backdrop"
@@ -622,6 +746,28 @@ function confirmDeleteItem() {
         <h3>Nuevo artículo</h3>
 
         <div class="field">
+          <label>Lista</label>
+          <div class="split-toggle">
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: newItemType === 'buy' }"
+              @click="newItemType = 'buy'"
+            >
+              Compra
+            </button>
+            <button
+              type="button"
+              class="split-toggle-btn"
+              :class="{ active: newItemType === 'bring' }"
+              @click="newItemType = 'bring'"
+            >
+              A llevar
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
           <label for="item-title">Descripción</label>
           <input
             id="item-title"
@@ -629,7 +775,11 @@ function confirmDeleteItem() {
             v-model="newTitle"
             class="input"
             type="text"
-            placeholder="Ej. Carbón, ensalada, bolsas de hielo..."
+            :placeholder="
+              newItemType === 'bring'
+                ? 'Ej. Mantel, tortilla de patatas, sillas...'
+                : 'Ej. Carbón, ensalada, bolsas de hielo...'
+            "
             required
           />
         </div>
@@ -642,11 +792,13 @@ function confirmDeleteItem() {
               v-model="newQuantity"
               class="input"
               type="text"
-              placeholder="Ej. 2 packs"
+              :placeholder="newItemType === 'bring' ? 'Ej. 2 unidades' : 'Ej. 2 packs'"
             />
           </div>
           <div class="field">
-            <label for="item-assigned">Quién se encarga</label>
+            <label for="item-assigned">
+              {{ newItemType === 'bring' ? 'Quién lo lleva' : 'Quién se encarga' }}
+            </label>
             <select id="item-assigned" v-model="newAssignedId" class="select">
               <option value="">Sin asignar</option>
               <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
@@ -857,78 +1009,102 @@ function confirmDeleteItem() {
         <h3>{{ modalMode === 'purchase' ? 'Registrar compra' : 'Editar artículo' }}</h3>
 
         <div v-if="modalMode === 'edit'" class="field">
-          <label for="edit-title">Artículo</label>
-          <input id="edit-title" v-model="formTitle" class="input" type="text" required />
-        </div>
-
-        <div class="form-grid-2">
-          <div class="field">
-            <label for="edit-amount">Importe (€)</label>
-            <input
-              id="edit-amount"
-              v-model="formAmount"
-              class="input"
-              type="text"
-              inputmode="decimal"
-              placeholder="Ej. 24,50"
-            />
-          </div>
-          <div class="field">
-            <label for="edit-paid-by">
-              Pagado por{{ modalMode === 'purchase' || formPurchased ? ' *' : '' }}
-            </label>
-            <select
-              id="edit-paid-by"
-              v-model="formPaidById"
-              class="select"
-              :class="{ 'select-error': formError }"
-              @change="formError = ''"
-            >
-              <option value="">Sin asignar</option>
-              <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
-                {{ p.name }}
-              </option>
-            </select>
-            <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
-          </div>
-        </div>
-
-        <!-- Participant split selector -->
-        <div v-if="event.participants.length > 0" class="field">
-          <label>Quién participa en este gasto</label>
+          <label>Lista</label>
           <div class="split-toggle">
             <button
               type="button"
               class="split-toggle-btn"
-              :class="{ active: formSplitMode === 'all' }"
-              @click="switchFormSplitMode('all')"
+              :class="{ active: formItemType === 'buy' }"
+              @click="formItemType = 'buy'; formError = ''"
             >
-              Todos
+              Compra
             </button>
             <button
               type="button"
               class="split-toggle-btn"
-              :class="{ active: formSplitMode === 'custom' }"
-              @click="switchFormSplitMode('custom')"
+              :class="{ active: formItemType === 'bring' }"
+              @click="formItemType = 'bring'; formError = ''"
             >
-              Solo algunos
-            </button>
-          </div>
-          <div v-if="formSplitMode === 'custom'" class="split-chips">
-            <button
-              v-for="p in event.participants"
-              :key="p.id"
-              type="button"
-              class="split-chip"
-              :class="{ active: formSplitIds.includes(p.id) }"
-              @click="formSplitIds = toggleId(formSplitIds, p.id)"
-            >
-              {{ p.name }}
+              A llevar
             </button>
           </div>
         </div>
 
-        <div v-if="modalMode === 'edit'" class="form-grid-2">
+        <div v-if="modalMode === 'edit'" class="field">
+          <label for="edit-title">Artículo</label>
+          <input id="edit-title" v-model="formTitle" class="input" type="text" required />
+        </div>
+
+        <template v-if="modalMode === 'purchase' || formItemType === 'buy'">
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="edit-amount">Importe (€)</label>
+              <input
+                id="edit-amount"
+                v-model="formAmount"
+                class="input"
+                type="text"
+                inputmode="decimal"
+                placeholder="Ej. 24,50"
+              />
+            </div>
+            <div class="field">
+              <label for="edit-paid-by">
+                Pagado por{{ modalMode === 'purchase' || formPurchased ? ' *' : '' }}
+              </label>
+              <select
+                id="edit-paid-by"
+                v-model="formPaidById"
+                class="select"
+                :class="{ 'select-error': formError }"
+                @change="formError = ''"
+              >
+                <option value="">Sin asignar</option>
+                <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+                  {{ p.name }}
+                </option>
+              </select>
+              <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
+            </div>
+          </div>
+
+          <!-- Participant split selector -->
+          <div v-if="event.participants.length > 0" class="field">
+            <label>Quién participa en este gasto</label>
+            <div class="split-toggle">
+              <button
+                type="button"
+                class="split-toggle-btn"
+                :class="{ active: formSplitMode === 'all' }"
+                @click="switchFormSplitMode('all')"
+              >
+                Todos
+              </button>
+              <button
+                type="button"
+                class="split-toggle-btn"
+                :class="{ active: formSplitMode === 'custom' }"
+                @click="switchFormSplitMode('custom')"
+              >
+                Solo algunos
+              </button>
+            </div>
+            <div v-if="formSplitMode === 'custom'" class="split-chips">
+              <button
+                v-for="p in event.participants"
+                :key="p.id"
+                type="button"
+                class="split-chip"
+                :class="{ active: formSplitIds.includes(p.id) }"
+                @click="formSplitIds = toggleId(formSplitIds, p.id)"
+              >
+                {{ p.name }}
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <div v-if="modalMode === 'edit' && formItemType === 'buy'" class="form-grid-2">
           <div class="field">
             <label for="edit-category">Categoría</label>
             <select id="edit-category" v-model="formCategory" class="select">
@@ -941,7 +1117,23 @@ function confirmDeleteItem() {
           </div>
         </div>
 
-        <div v-if="modalMode === 'edit'" class="field">
+        <div v-if="modalMode === 'edit' && formItemType === 'bring'" class="form-grid-2">
+          <div class="field">
+            <label for="edit-qty-bring">Cantidad</label>
+            <input id="edit-qty-bring" v-model="formQuantity" class="input" type="text" placeholder="Ej. 2 unidades" />
+          </div>
+          <div class="field">
+            <label for="edit-assigned-bring">Quién lo lleva</label>
+            <select id="edit-assigned-bring" v-model="formAssignedId" class="select">
+              <option value="">Sin asignar</option>
+              <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+                {{ p.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div v-if="modalMode === 'edit' && formItemType === 'buy'" class="field">
           <label for="edit-assigned">Persona encargada</label>
           <select id="edit-assigned" v-model="formAssignedId" class="select">
             <option value="">Sin asignar</option>
@@ -961,7 +1153,7 @@ function confirmDeleteItem() {
           style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer"
         >
           <input v-model="formPurchased" type="checkbox" />
-          Comprado
+          {{ formItemType === 'bring' ? 'Listo' : 'Comprado' }}
         </label>
 
         <div class="modal-actions modal-actions-spread">
@@ -978,7 +1170,11 @@ function confirmDeleteItem() {
             <button
               type="submit"
               class="btn btn-primary"
-              :disabled="formSplitMode === 'custom' && formSplitIds.length === 0"
+              :disabled="
+                (modalMode === 'purchase' || formItemType === 'buy') &&
+                formSplitMode === 'custom' &&
+                formSplitIds.length === 0
+              "
             >
               Guardar
             </button>

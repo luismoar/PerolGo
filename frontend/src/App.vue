@@ -6,7 +6,7 @@ import GroupTab from './components/GroupTab.vue'
 import ListTab from './components/ListTab.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import SettlementTab from './components/SettlementTab.vue'
-import type { EventDetail, EventSummary, SettlementResponse } from './types'
+import type { EventDetail, EventSummary, ItemType, SettlementResponse } from './types'
 import { formatCurrency, getInitials } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
@@ -98,7 +98,7 @@ const activeProgressPercent = computed(() => {
 const activeTotalCents = computed(() => {
   if (settlement.value) return settlement.value.total_cents
   return (activeEvent.value?.items ?? []).reduce(
-    (sum, item) => sum + (item.purchased ? item.amount_cents : 0),
+    (sum, item) => sum + (item.purchased && item.item_type !== 'bring' ? item.amount_cents : 0),
     0,
   )
 })
@@ -303,6 +303,7 @@ async function handleOpenByCode() {
 
 async function handleAddItem(payload: {
   title: string
+  item_type?: ItemType
   category: string
   quantity?: string
   assigned_to_id?: number | null
@@ -311,7 +312,7 @@ async function handleAddItem(payload: {
   try {
     await api.addItem(activeEvent.value.id, payload)
     await refreshActiveEvent()
-    notify('Artículo añadido')
+    notify(payload.item_type === 'bring' ? 'Añadido a A llevar' : 'Artículo añadido')
   } catch (err) {
     notify(err instanceof Error ? err.message : 'No se pudo añadir el artículo.', true)
   }
@@ -339,6 +340,7 @@ async function handleUpdateItem(
   itemId: number,
   payload: {
     title?: string
+    item_type?: ItemType
     category?: string
     quantity?: string
     notes?: string
@@ -636,7 +638,7 @@ onUnmounted(() => {
                   <h2 class="event-card-title">{{ ev.name }}</h2>
                   <span class="event-card-sub">
                     {{ ev.participant_count }} {{ ev.participant_count === 1 ? 'persona' : 'personas' }} ·
-                    {{ ev.purchased_count }}/{{ ev.item_count }} comprados
+                    {{ ev.purchased_count }}/{{ ev.item_count }} completados
                   </span>
                 </div>
 
@@ -739,7 +741,7 @@ onUnmounted(() => {
                 <div class="hero-big-num">{{ formatCurrency(activeTotalCents, activeEvent.currency) }}</div>
               </div>
               <div class="hero-right-stat">
-                <div class="hero-stat-label">Lista comprada</div>
+                <div class="hero-stat-label">Lista completada</div>
                 <div class="hero-progress-num">
                   {{ activePurchasedCount }} / {{ activeListItems.length }}
                 </div>

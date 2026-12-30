@@ -6,10 +6,13 @@ export interface Participant {
   created_at: string
 }
 
+export type ItemType = 'buy' | 'bring'
+
 export interface ListItem {
   id: number
   event_id: number
   title: string
+  item_type?: ItemType
   category: string
   quantity: string
   notes: string

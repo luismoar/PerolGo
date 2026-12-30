@@ -133,6 +133,7 @@ def _item_to_read(item: ListItem) -> ListItemRead:
         id=item.id,
         event_id=item.event_id,
         title=item.title,
+        item_type=item.item_type if item.item_type in ("buy", "bring") else "buy",
         category=item.category,
         quantity=item.quantity,
         notes=item.notes,
@@ -193,7 +194,11 @@ def lookup_events(
             select(ListItem).where(ListItem.event_id == event.id)
         ).all()
         purchased_items = [item for item in items if item.purchased]
-        total_cents = sum(item.amount_cents for item in purchased_items if item.paid_by_id is not None)
+        total_cents = sum(
+            item.amount_cents
+            for item in purchased_items
+            if item.item_type != "bring" and item.paid_by_id is not None
+        )
         summaries.append(
             EventSummary(
                 id=event.id,
@@ -377,20 +382,25 @@ def add_item(
     _validate_participant_in_event(session, event_id, payload.paid_by_id)
     split_json = _validate_split_ids(session, event_id, payload.split_between_ids)
 
-    paid_by_id = payload.paid_by_id
-    if payload.purchased and paid_by_id is None:
+    is_bring = payload.item_type == "bring"
+    paid_by_id = None if is_bring else payload.paid_by_id
+    amount_cents = 0 if is_bring else payload.amount_cents
+    if is_bring:
+        split_json = None
+    elif payload.purchased and paid_by_id is None:
         paid_by_id = payload.assigned_to_id
 
     item = ListItem(
         event_id=event_id,
         title=payload.title,
+        item_type=payload.item_type,
         category=payload.category.strip() or "Varios",
         quantity=payload.quantity.strip(),
         notes=payload.notes.strip(),
         assigned_to_id=payload.assigned_to_id,
         purchased=payload.purchased,
         paid_by_id=paid_by_id,
-        amount_cents=payload.amount_cents,
+        amount_cents=amount_cents,
         split_between_json=split_json,
     )
     session.add(item)
@@ -412,6 +422,8 @@ def update_item(
         raise HTTPException(status_code=404, detail="Artículo no encontrado.")
 
     data = payload.model_dump(exclude_unset=True)
+    if "item_type" in data and data["item_type"] is not None:
+        item.item_type = data["item_type"]
     if "assigned_to_id" in data:
         _validate_participant_in_event(session, event_id, data["assigned_to_id"])
         item.assigned_to_id = data["assigned_to_id"]
@@ -432,11 +444,18 @@ def update_item(
         item.amount_cents = data["amount_cents"]
     if "purchased" in data and data["purchased"] is not None:
         item.purchased = data["purchased"]
-        if item.purchased and item.paid_by_id is None and item.assigned_to_id is not None:
+        if item.item_type != "bring" and item.purchased and item.paid_by_id is None and item.assigned_to_id is not None:
             item.paid_by_id = item.assigned_to_id
         if not item.purchased:
             item.purchase_group_id = None
             item.purchase_group_label = None
+
+    if item.item_type == "bring":
+        item.paid_by_id = None
+        item.amount_cents = 0
+        item.purchase_group_id = None
+        item.purchase_group_label = None
+        item.split_between_json = None
 
     session.add(item)
     session.commit()
@@ -462,6 +481,11 @@ def bulk_purchase_items(
         raise HTTPException(
             status_code=400,
             detail="Uno o más artículos seleccionados no pertenecen a este evento.",
+        )
+    if any(item.item_type == "bring" for item in items):
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se pueden registrar compras conjuntas en artículos de la lista de compra.",
         )
 
     items.sort(key=lambda i: i.id or 0)
@@ -548,7 +572,11 @@ def get_settlement(
         select(Participant).where(Participant.event_id == event_id).order_by(Participant.id)
     ).all()
     items = session.exec(
-        select(ListItem).where(ListItem.event_id == event_id, ListItem.purchased == True)  # noqa: E712
+        select(ListItem).where(
+            ListItem.event_id == event_id,
+            ListItem.purchased == True,  # noqa: E712
+            ListItem.item_type != "bring",
+        )
     ).all()
     payments = session.exec(
         select(SettlementPayment)

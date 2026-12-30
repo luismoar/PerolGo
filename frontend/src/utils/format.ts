@@ -118,7 +118,7 @@ export function buildExpenseList(
   const groupIndex = new Map<string, number>()
 
   for (const item of items) {
-    if (!item.purchased || item.amount_cents <= 0) continue
+    if (!item.purchased || item.item_type === 'bring' || item.amount_cents <= 0) continue
 
     const payer = item.paid_by_id ? byId.get(item.paid_by_id) : undefined
     const payerName = payer?.name ?? 'Sin asignar'

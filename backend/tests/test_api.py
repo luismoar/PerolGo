@@ -341,3 +341,83 @@ def test_bulk_purchase_partial_split_requires_per_item_amounts(client: TestClien
     assert by_id[i2]["split_between_ids"] == [luis_id, pilar_id]
 
 
+def test_bring_items_flow(client: TestClient):
+    create_res = client.post(
+        "/api/events",
+        json={"name": "Picnic", "participants": ["Juan", "Marta"]},
+        headers={"X-Forwarded-For": "203.0.113.55"},
+    )
+    assert create_res.status_code == 201
+    ev = create_res.json()
+    eid = ev["id"]
+    juan_id = ev["participants"][0]["id"]
+
+    # Default item_type is 'buy'
+    buy_item = client.post(
+        f"/api/events/{eid}/items",
+        json={"title": "Pan", "assigned_to_id": juan_id},
+    )
+    assert buy_item.status_code == 201
+    assert buy_item.json()["item_type"] == "buy"
+
+    # Bring item strips any accidental money fields and never enters settlement
+    bring_res = client.post(
+        f"/api/events/{eid}/items",
+        json={
+            "title": "Tortilla de patatas casera",
+            "item_type": "bring",
+            "quantity": "2 grandes",
+            "assigned_to_id": juan_id,
+            "paid_by_id": juan_id,
+            "amount_cents": 9999,
+        },
+    )
+    assert bring_res.status_code == 201
+    bring = bring_res.json()
+    assert bring["item_type"] == "bring"
+    assert bring["paid_by_id"] is None
+    assert bring["amount_cents"] == 0
+    assert bring["purchased"] is False
+
+    # Marking bring item as done keeps paid_by_id None and amount_cents 0
+    toggled = client.patch(
+        f"/api/events/{eid}/items/{bring['id']}",
+        json={"purchased": True},
+    )
+    assert toggled.status_code == 200
+    assert toggled.json()["purchased"] is True
+    assert toggled.json()["paid_by_id"] is None
+    assert toggled.json()["amount_cents"] == 0
+
+    # Bulk purchase rejects bring items
+    bulk_rejected = client.post(
+        f"/api/events/{eid}/items/bulk-purchase",
+        json={
+            "item_ids": [bring["id"]],
+            "paid_by_id": juan_id,
+            "amount_cents": 1000,
+        },
+    )
+    assert bulk_rejected.status_code == 400
+
+    # Settlement ignores bring items
+    settlement = client.get(f"/api/events/{eid}/settlement").json()
+    assert settlement["total_cents"] == 0
+    assert settlement["transfers"] == []
+
+    # Converting a purchased buy item to bring clears its price and payer
+    bought = client.patch(
+        f"/api/events/{eid}/items/{buy_item.json()['id']}",
+        json={"purchased": True, "paid_by_id": juan_id, "amount_cents": 500},
+    )
+    assert bought.status_code == 200
+    assert bought.json()["amount_cents"] == 500
+
+    converted = client.patch(
+        f"/api/events/{eid}/items/{buy_item.json()['id']}",
+        json={"item_type": "bring"},
+    )
+    assert converted.status_code == 200
+    assert converted.json()["item_type"] == "bring"
+    assert converted.json()["paid_by_id"] is None
+    assert converted.json()["amount_cents"] == 0

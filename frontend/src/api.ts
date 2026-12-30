@@ -1,6 +1,7 @@
 import type {
   EventDetail,
   EventSummary,
+  ItemType,
   ListItem,
   Participant,
   SettlementResponse,
@@ -85,6 +86,7 @@ export const api = {
     eventId: number,
     payload: {
       title: string
+      item_type?: ItemType
       category: string
       quantity?: string
       notes?: string
@@ -105,6 +107,7 @@ export const api = {
     itemId: number,
     payload: {
       title?: string
+      item_type?: ItemType
       category?: string
       quantity?: string
       notes?: string
