@@ -8,8 +8,13 @@ from collections import deque
 from fastapi import HTTPException, Request, status
 
 ALLOWED_ORIGIN_PREFIXES = (
+    "https://perolgo.com",
+    "https://www.perolgo.com",
     "https://perolgo.cloud.run",
+    "https://perolgo-564284384020.europe-west1.run.app",
+    "https://perolgo-agbp2nkx3a-ew.a.run.app",
     "https://perolgo-564284384020.europe-west2.run.app",
+    "https://perolgo-agbp2nkx3a-nw.a.run.app",
     "http://localhost:",
     "http://127.0.0.1:",
 )
