@@ -3015,12 +3015,14 @@ body:has(.modal-backdrop) {
 }
 
 .app-footer {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   font-size: 0.8rem;
   color: var(--muted, #5c6066);
 }
