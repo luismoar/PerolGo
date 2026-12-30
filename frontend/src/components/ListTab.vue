@@ -61,8 +61,8 @@ const newQuantity = ref('')
 const newAssignedId = ref<string>('')
 
 function openAddModal() {
-  // Always default to "Compra" when opening the modal
-  newItemType.value = 'buy'
+  // Preselect whichever list (Compra or A llevar) is currently active
+  newItemType.value = listMode.value
   newTitle.value = ''
   newQuantity.value = ''
   newAssignedId.value = ''
@@ -735,7 +735,7 @@ function confirmDeleteItem() {
       </Transition>
     </Teleport>
 
-    <!-- Add New Item Modal (always defaults to Compra on open) -->
+    <!-- Add New Item Modal (preselects active list: Compra or A llevar) -->
     <div
       v-if="showAddModal"
       class="modal-backdrop"
