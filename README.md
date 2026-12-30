@@ -2,7 +2,7 @@
 
 App web **mobile-first** (instalable como **PWA**) para organizar **listas compartidas de compras** entre amigos (picnics, barbacoas, escapadas, pisos compartidos) y **cuadrar cuentas automáticamente** con el **mínimo número posible de transferencias**.
 
-**App en vivo:** https://perolgo.cloud.run
+**App en vivo:** https://perolgo.com
 
 ## Características principales
 
@@ -14,7 +14,7 @@ App web **mobile-first** (instalable como **PWA**) para organizar **listas compa
   - Cálculo exacto del menor número de transferencias.
   - Botón **Saldar** para registrar deudas pagadas e historial **Deudas saldadas** con opción **Deshacer**.
   - **Desglose por persona** desplegable en *Balance* para ver exactamente qué artículos componen la parte de cada uno.
-- **Acceso privado por código:** cada navegador solo ve los eventos cuyo código ha introducido o creado (`localStorage`), sin registro ni contraseñas. Comparte enlaces directos (`https://perolgo.cloud.run/?code=CODIGO`) usando la **hoja nativa de compartir** del móvil (con fallback automático a portapapeles).
+- **Acceso privado por código:** cada navegador solo ve los eventos cuyo código ha introducido o creado (`localStorage`), sin registro ni contraseñas. Comparte enlaces directos (`https://perolgo.com/?code=CODIGO`) usando la **hoja nativa de compartir** del móvil (con fallback automático a portapapeles).
 - **Actualización ligera:** botón manual de refresco y recarga automática al volver a la pestaña (`visibilitychange`).
 - **Confirmaciones propias:** modales coherentes con el diseño de la app (*bottom sheet* en móvil) para quitar evento, eliminar evento, quitar participante, eliminar artículo y deshacer pago.
 - **Instalable como PWA:** manifiesto, icono propio y service worker ligero para añadir PerolGo a la pantalla de inicio del móvil.
@@ -87,7 +87,7 @@ Abre `http://localhost:5173`. Vite redirige automáticamente `/api` al backend l
 # Backend (11 tests)
 cd backend && pytest -v
 
-# Frontend (7 tests + type check + build)
+# Frontend (16 tests + type check + build)
 cd frontend && npm test && npm run build
 ```
 
