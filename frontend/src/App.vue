@@ -5,6 +5,7 @@ import ConfirmModal from './components/ConfirmModal.vue'
 import GroupTab from './components/GroupTab.vue'
 import ListTab from './components/ListTab.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
+import PrivacyModal from './components/PrivacyModal.vue'
 import SettlementTab from './components/SettlementTab.vue'
 import WhatsNewModal from './components/WhatsNewModal.vue'
 import type { EventDetail, EventSummary, ItemType, SettlementResponse } from './types'
@@ -57,6 +58,7 @@ const pendingForget = ref<{ code: string; name: string } | null>(null)
 // First-visit onboarding, What's New & PWA install prompt
 const showOnboarding = ref(false)
 const showWhatsNew = ref(false)
+const showPrivacy = ref(false)
 const updateAvailable = ref(false)
 const pendingBuildId = ref<string | null>(null)
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
@@ -73,8 +75,29 @@ function closeWhatsNew() {
   showWhatsNew.value = false
 }
 
+function openPrivacy() {
+  showPrivacy.value = true
+}
+
+function closePrivacy() {
+  showPrivacy.value = false
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/privacidad' || new URLSearchParams(window.location.search).get('privacy') === '1')
+  ) {
+    window.history.replaceState({}, '', '/')
+  }
+}
+
 function hasAnyModalOpen(): boolean {
-  if (showCreateModal.value || showCodeModal.value || pendingForget.value !== null || showOnboarding.value || showWhatsNew.value) {
+  if (
+    showCreateModal.value ||
+    showCodeModal.value ||
+    pendingForget.value !== null ||
+    showOnboarding.value ||
+    showWhatsNew.value ||
+    showPrivacy.value
+  ) {
     return true
   }
   return typeof document !== 'undefined' && document.querySelector('.modal-backdrop') !== null
@@ -594,6 +617,12 @@ onMounted(async () => {
   }
 
   await loadEvents()
+  const isPrivacyUrl =
+    window.location.pathname === '/privacidad' || params.get('privacy') === '1'
+  if (isPrivacyUrl) {
+    showPrivacy.value = true
+    return
+  }
   if (!hasSeenOnboarding()) {
     markReleaseSeen(LATEST_RELEASE.id)
     showOnboarding.value = true
@@ -666,6 +695,7 @@ onUnmounted(() => {
           </div>
 
           <div v-else-if="events.length === 0" class="card empty-state">
+            <span class="trust-pill">Gratis · Sin registro</span>
             <h2>Tus eventos aparecerán aquí</h2>
             <p>Crea un evento o introduce el código que te han pasado.</p>
             <div class="empty-actions">
@@ -961,6 +991,16 @@ onUnmounted(() => {
       </Transition>
     </main>
 
+    <footer class="app-footer">
+      <span>PerolGo</span>
+      <span aria-hidden="true">·</span>
+      <span>Gratis y sin registro</span>
+      <span aria-hidden="true">·</span>
+      <button type="button" class="footer-link" @click="openPrivacy">
+        Privacidad
+      </button>
+    </footer>
+
     <!-- Create Event Modal -->
     <div v-if="showCreateModal" class="modal-backdrop" @click.self="showCreateModal = false">
       <form class="modal-panel" @submit.prevent="handleCreateEvent">
@@ -1071,6 +1111,9 @@ onUnmounted(() => {
       :release="LATEST_RELEASE"
       @close="closeWhatsNew"
     />
+
+    <!-- Privacy Policy Modal -->
+    <PrivacyModal :open="showPrivacy" @close="closePrivacy" />
 
     <!-- Toast -->
     <div v-if="toastMessage" class="toast" :class="{ error: toastIsError }" role="status">

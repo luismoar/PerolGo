@@ -2990,6 +2990,134 @@ body:has(.modal-backdrop) {
   }
 }
 
+.trust-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-pill, 999px);
+  background: rgba(59, 110, 76, 0.1);
+  border: 1px solid rgba(59, 110, 76, 0.22);
+  color: #2f5b3f;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  font-size: 0.8rem;
+  color: var(--muted, #5c6066);
+}
+
+.footer-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.footer-link:hover {
+  opacity: 0.75;
+}
+
+.privacy-panel {
+  max-width: 480px;
+}
+
+.privacy-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.privacy-head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.privacy-sub {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  color: var(--muted, #5c6066);
+}
+
+.privacy-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.privacy-section h4 {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.privacy-section ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted, #4b4f56);
+}
+
+.privacy-section p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--muted, #4b4f56);
+}
+
+.privacy-section code {
+  font-size: 0.78rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(16, 17, 20, 0.06);
+}
+
+.privacy-contact {
+  margin-top: 8px !important;
+}
+
+.privacy-contact a {
+  color: #2f5b3f;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.privacy-actions {
+  margin-top: 18px;
+}
+
+.privacy-actions .btn-primary {
+  width: 100%;
+  min-height: 44px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
