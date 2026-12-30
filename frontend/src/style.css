@@ -3005,6 +3005,15 @@ body:has(.modal-backdrop) {
   letter-spacing: 0.01em;
 }
 
+.trust-banner-row {
+  margin-top: -6px;
+  margin-bottom: 14px;
+}
+
+.trust-banner-row .trust-pill {
+  margin-bottom: 0;
+}
+
 .app-footer {
   display: flex;
   flex-wrap: wrap;

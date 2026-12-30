@@ -742,6 +742,10 @@ onUnmounted(() => {
               </button>
             </div>
 
+            <div class="trust-banner-row stagger-in" style="--stagger-i: 0">
+              <span class="trust-pill">Gratis · Sin registro</span>
+            </div>
+
             <section class="event-grid">
               <div
                 v-for="(ev, idx) in events"
