@@ -88,6 +88,26 @@ export function markOnboardingSeen(storage: Storage | null = getStorage()): void
   }
 }
 
+const RELEASE_KEY = 'perolgo_last_seen_release'
+
+export function hasSeenRelease(releaseId: string, storage: Storage | null = getStorage()): boolean {
+  if (!storage || !releaseId) return true
+  try {
+    return storage.getItem(RELEASE_KEY) === releaseId
+  } catch {
+    return true
+  }
+}
+
+export function markReleaseSeen(releaseId: string, storage: Storage | null = getStorage()): void {
+  if (!releaseId) return
+  try {
+    storage?.setItem(RELEASE_KEY, releaseId)
+  } catch {
+    // Ignore quota/security errors
+  }
+}
+
 const IDENTITY_KEY = 'perolgo_my_identity'
 
 function loadIdentityMap(storage: Storage | null): Record<string, number> {

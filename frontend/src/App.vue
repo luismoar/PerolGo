@@ -6,19 +6,29 @@ import GroupTab from './components/GroupTab.vue'
 import ListTab from './components/ListTab.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import SettlementTab from './components/SettlementTab.vue'
+import WhatsNewModal from './components/WhatsNewModal.vue'
 import type { EventDetail, EventSummary, ItemType, SettlementResponse } from './types'
+import { LATEST_RELEASE } from './utils/changelog'
 import { formatCurrency, getInitials } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
   getMyParticipantId,
   hasSeenOnboarding,
+  hasSeenRelease,
   loadSavedCodes,
   markOnboardingSeen,
+  markReleaseSeen,
   removeSavedCode,
   saveCode,
   setMyParticipantId,
 } from './utils/storage'
+import {
+  canAutoReloadForBuild,
+  checkForAppUpdate,
+  consumeResumeState,
+  triggerAppReload,
+} from './utils/version'
 
 const events = ref<EventSummary[]>([])
 const activeEvent = ref<EventDetail | null>(null)
@@ -44,14 +54,57 @@ const codeInput = ref('')
 // Remove event card confirmation
 const pendingForget = ref<{ code: string; name: string } | null>(null)
 
-// First-visit onboarding & PWA install prompt
+// First-visit onboarding, What's New & PWA install prompt
 const showOnboarding = ref(false)
+const showWhatsNew = ref(false)
+const updateAvailable = ref(false)
+const pendingBuildId = ref<string | null>(null)
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 const deferredInstallPrompt = ref<InstallPromptEvent | null>(null)
 
 function closeOnboarding() {
   markOnboardingSeen()
+  markReleaseSeen(LATEST_RELEASE.id)
   showOnboarding.value = false
+}
+
+function closeWhatsNew() {
+  markReleaseSeen(LATEST_RELEASE.id)
+  showWhatsNew.value = false
+}
+
+function hasAnyModalOpen(): boolean {
+  if (showCreateModal.value || showCodeModal.value || pendingForget.value !== null || showOnboarding.value || showWhatsNew.value) {
+    return true
+  }
+  return typeof document !== 'undefined' && document.querySelector('.modal-backdrop') !== null
+}
+
+function applyAppUpdate() {
+  const resume = activeEvent.value
+    ? { shareCode: activeEvent.value.share_code, tab: activeTab.value }
+    : null
+  triggerAppReload(pendingBuildId.value, resume)
+}
+
+async function maybeCheckForUpdate(force = false, allowAutoReload = false): Promise<boolean> {
+  if (!import.meta.env.PROD) return false
+  const result = await checkForAppUpdate({ force })
+  if (!result.hasUpdate) return false
+
+  pendingBuildId.value = result.remoteBuildId
+  if (
+    allowAutoReload &&
+    !hasAnyModalOpen() &&
+    result.remoteBuildId &&
+    canAutoReloadForBuild(result.remoteBuildId)
+  ) {
+    applyAppUpdate()
+    return true
+  }
+
+  updateAvailable.value = true
+  return false
 }
 
 async function triggerInstall() {
@@ -200,6 +253,10 @@ async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' =
 
 async function refreshActiveEvent(showFeedback = false) {
   if (!activeEvent.value || refreshing.value) return
+  if (showFeedback) {
+    const reloaded = await maybeCheckForUpdate(true, true)
+    if (reloaded) return
+  }
   refreshing.value = true
   try {
     const id = activeEvent.value.id
@@ -277,13 +334,17 @@ async function handleCreateEvent() {
   }
 }
 
-async function openByCode(rawCode: string, silentError = false): Promise<boolean> {
+async function openByCode(
+  rawCode: string,
+  silentError = false,
+  tab: 'list' | 'settlement' | 'group' = 'list',
+): Promise<boolean> {
   const code = rawCode.trim().toUpperCase()
   if (!code) return false
   try {
     const detail = await api.getEventByCode(code)
     saveCode(detail.share_code)
-    await openEvent(detail.id, 'list')
+    await openEvent(detail.id, tab)
     return true
   } catch (err) {
     if (!silentError) {
@@ -480,30 +541,54 @@ function progressPercent(ev: EventSummary): number {
   return Math.round((ev.purchased_count / ev.item_count) * 100)
 }
 
-function handleVisibilityChange() {
-  if (document.visibilityState === 'visible') {
-    if (activeEvent.value) {
-      refreshActiveEvent(false)
-    } else {
-      loadEvents()
-    }
+function maybeShowWhatsNew() {
+  if (hasSeenOnboarding() && !hasSeenRelease(LATEST_RELEASE.id)) {
+    showWhatsNew.value = true
+  }
+}
+
+async function handleVisibilityChange() {
+  if (document.visibilityState !== 'visible') return
+  const reloaded = await maybeCheckForUpdate(false, true)
+  if (reloaded) return
+  if (activeEvent.value) {
+    refreshActiveEvent(false)
+  } else {
+    loadEvents()
   }
 }
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+
   const params = new URLSearchParams(window.location.search)
   const urlCode = params.get('code')
   if (urlCode) {
     const cleanUrl = `${window.location.pathname}${window.location.hash}`
     window.history.replaceState({}, '', cleanUrl)
     const opened = await openByCode(urlCode)
-    if (opened) return
+    if (opened) {
+      maybeShowWhatsNew()
+      return
+    }
   }
+
+  const resumed = consumeResumeState()
+  if (resumed) {
+    const opened = await openByCode(resumed.shareCode, true, resumed.tab)
+    if (opened) {
+      maybeShowWhatsNew()
+      return
+    }
+  }
+
   await loadEvents()
   if (!hasSeenOnboarding()) {
+    markReleaseSeen(LATEST_RELEASE.id)
     showOnboarding.value = true
+  } else {
+    maybeShowWhatsNew()
   }
 })
 
@@ -549,6 +634,16 @@ onUnmounted(() => {
     </header>
 
     <main class="container">
+      <div v-if="updateAvailable" class="update-banner" role="status">
+        <span class="update-banner-text">
+          <span class="event-live-dot" aria-hidden="true"></span>
+          Nueva versión de PerolGo disponible
+        </span>
+        <button type="button" class="btn btn-primary btn-sm" @click="applyAppUpdate">
+          Actualizar
+        </button>
+      </div>
+
       <div v-if="errorMessage" class="notice-box">
         {{ errorMessage }}
       </div>
@@ -939,6 +1034,13 @@ onUnmounted(() => {
       :can-install-prompt="deferredInstallPrompt !== null"
       @close="closeOnboarding"
       @install="triggerInstall"
+    />
+
+    <!-- Returning-user What's New Modal (shown once per release ID via localStorage) -->
+    <WhatsNewModal
+      :open="showWhatsNew"
+      :release="LATEST_RELEASE"
+      @close="closeWhatsNew"
     />
 
     <!-- Toast -->

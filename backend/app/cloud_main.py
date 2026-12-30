@@ -816,6 +816,13 @@ def delete_settlement_payment(event_id: int, payment_id: int) -> Response:
 
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+NO_CACHE_FILES = {"index.html", "sw.js", "version.json"}
+NO_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
 if STATIC_DIR.is_dir():
     assets_dir = STATIC_DIR / "assets"
     if assets_dir.is_dir():
@@ -827,5 +834,6 @@ if STATIC_DIR.is_dir():
             raise HTTPException(status_code=404, detail="Ruta no encontrada.")
         candidate = (STATIC_DIR / full_path).resolve()
         if full_path and candidate.is_file() and str(candidate).startswith(str(STATIC_DIR.resolve())):
-            return FileResponse(candidate)
-        return FileResponse(STATIC_DIR / "index.html")
+            headers = NO_CACHE_HEADERS if candidate.name in NO_CACHE_FILES else None
+            return FileResponse(candidate, headers=headers)
+        return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE_HEADERS)

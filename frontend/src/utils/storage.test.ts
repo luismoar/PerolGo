@@ -3,8 +3,10 @@ import {
   buildEventShareUrl,
   getMyParticipantId,
   hasSeenOnboarding,
+  hasSeenRelease,
   loadSavedCodes,
   markOnboardingSeen,
+  markReleaseSeen,
   removeSavedCode,
   saveCode,
   setMyParticipantId,
@@ -53,6 +55,14 @@ describe('storage utilities', () => {
     expect(hasSeenOnboarding(store)).toBe(false)
     markOnboardingSeen(store)
     expect(hasSeenOnboarding(store)).toBe(true)
+  })
+
+  it('tracks last seen release id independently per release', () => {
+    const store = createMemoryStorage()
+    expect(hasSeenRelease('2026-12-compra-y-llevar', store)).toBe(false)
+    markReleaseSeen('2026-12-compra-y-llevar', store)
+    expect(hasSeenRelease('2026-12-compra-y-llevar', store)).toBe(true)
+    expect(hasSeenRelease('2027-01-next', store)).toBe(false)
   })
 
   it('persists and clears user identity per event share code', () => {

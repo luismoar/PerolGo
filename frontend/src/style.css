@@ -2238,6 +2238,28 @@ button {
   margin-bottom: 14px;
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 20px;
+  background: linear-gradient(155deg, var(--monolith-2) 0%, var(--monolith) 72%);
+  color: var(--monolith-ink);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-md);
+  margin-bottom: 14px;
+}
+
+.update-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
 /* Modal scroll lock & touch isolation */
 html:has(.modal-backdrop),
 body:has(.modal-backdrop) {
