@@ -45,6 +45,9 @@ export const api = {
   getEvent(eventId: number): Promise<EventDetail> {
     return request<EventDetail>(`/api/events/${eventId}`)
   },
+  getDemoEvent(): Promise<EventDetail> {
+    return request<EventDetail>('/api/events/demo')
+  },
   getEventByCode(code: string): Promise<EventDetail> {
     return request<EventDetail>(`/api/events/by-code/${encodeURIComponent(code)}`)
   },

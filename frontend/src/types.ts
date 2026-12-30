@@ -32,6 +32,7 @@ export interface EventSummary {
   description: string
   currency: string
   share_code: string
+  is_demo?: boolean
   created_at: string
   participant_count: number
   item_count: number
@@ -45,6 +46,7 @@ export interface EventDetail {
   description: string
   currency: string
   share_code: string
+  is_demo?: boolean
   created_at: string
   participants: Participant[]
   items: ListItem[]

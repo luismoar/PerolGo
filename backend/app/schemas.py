@@ -145,6 +145,7 @@ class EventSummary(BaseModel):
     description: str
     currency: str
     share_code: str
+    is_demo: bool = False
     created_at: datetime
     participant_count: int
     item_count: int
@@ -158,6 +159,7 @@ class EventDetail(BaseModel):
     description: str
     currency: str
     share_code: str
+    is_demo: bool = False
     created_at: datetime
     participants: list[ParticipantRead]
     items: list[ListItemRead]

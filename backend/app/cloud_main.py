@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .anti_abuse import event_creation_guard
+from .demo_event import DEMO_EVENT_ID, DEMO_SHARE_CODE, ensure_not_demo, get_demo_event_doc
 from .firestore_store import FirestoreRestStore
 from .schemas import (
     BulkPurchaseCreate,
@@ -214,6 +215,8 @@ def _get_meta_and_events() -> tuple[dict[str, Any], list[dict[str, Any]]]:
 
 
 def _get_event_doc(event_id: int) -> dict[str, Any]:
+    if event_id == DEMO_EVENT_ID:
+        return get_demo_event_doc()
     if _firestore is not None:
         _ensure_firestore_seeded()
         doc = _firestore.get_event(event_id)
@@ -228,6 +231,7 @@ def _get_event_doc(event_id: int) -> dict[str, Any]:
 
 
 def _save_event_doc(event_doc: dict[str, Any], meta: dict[str, Any] | None = None) -> None:
+    ensure_not_demo(event_doc["id"])
     if _firestore is not None:
         _firestore.save_event(event_doc)
         if meta is not None:
@@ -248,6 +252,7 @@ def _save_event_doc(event_doc: dict[str, Any], meta: dict[str, Any] | None = Non
 
 
 def _delete_event_doc(event_id: int) -> None:
+    ensure_not_demo(event_id)
     if _firestore is not None:
         if _firestore.get_event(event_id) is None:
             raise HTTPException(status_code=404, detail="Evento no encontrado.")
@@ -295,6 +300,7 @@ def _to_event_detail(event_doc: dict[str, Any]) -> EventDetail:
         description=event_doc["description"],
         currency=event_doc["currency"],
         share_code=event_doc["share_code"],
+        is_demo=bool(event_doc.get("is_demo", False)),
         created_at=event_doc["created_at"],
         participants=[ParticipantRead.model_validate(p) for p in participants],
         items=[ListItemRead.model_validate(i) for i in items],
@@ -329,34 +335,40 @@ def lookup_events(payload: EventLookupRequest) -> list[EventSummary]:
     normalized = {code.strip().upper() for code in payload.codes if code and code.strip()}
     if not normalized:
         return []
-    with _lock:
-        _, events = _get_meta_and_events()
-        matched = [ev for ev in events if ev["share_code"].upper() in normalized]
-        events_sorted = sorted(matched, key=lambda e: (e["created_at"], e["id"]), reverse=True)
-        summaries: list[EventSummary] = []
-        for ev in events_sorted:
-            items = ev.get("items", [])
-            purchased = [i for i in items if i["purchased"]]
-            total_cents = sum(
-                i["amount_cents"]
-                for i in purchased
-                if i.get("item_type", "buy") != "bring" and i["paid_by_id"] is not None
+    matched: list[dict[str, Any]] = []
+    if DEMO_SHARE_CODE in normalized:
+        matched.append(get_demo_event_doc())
+    non_demo_codes = normalized - {DEMO_SHARE_CODE}
+    if non_demo_codes:
+        with _lock:
+            _, events = _get_meta_and_events()
+            matched.extend(ev for ev in events if ev["share_code"].upper() in non_demo_codes)
+    events_sorted = sorted(matched, key=lambda e: (e["created_at"], e["id"]), reverse=True)
+    summaries: list[EventSummary] = []
+    for ev in events_sorted:
+        items = ev.get("items", [])
+        purchased = [i for i in items if i["purchased"]]
+        total_cents = sum(
+            i["amount_cents"]
+            for i in purchased
+            if i.get("item_type", "buy") != "bring" and i["paid_by_id"] is not None
+        )
+        summaries.append(
+            EventSummary(
+                id=ev["id"],
+                name=ev["name"],
+                description=ev["description"],
+                currency=ev["currency"],
+                share_code=ev["share_code"],
+                is_demo=bool(ev.get("is_demo", False)),
+                created_at=ev["created_at"],
+                participant_count=len(ev.get("participants", [])),
+                item_count=len(items),
+                purchased_count=len(purchased),
+                total_cents=total_cents,
             )
-            summaries.append(
-                EventSummary(
-                    id=ev["id"],
-                    name=ev["name"],
-                    description=ev["description"],
-                    currency=ev["currency"],
-                    share_code=ev["share_code"],
-                    created_at=ev["created_at"],
-                    participant_count=len(ev.get("participants", [])),
-                    item_count=len(items),
-                    purchased_count=len(purchased),
-                    total_cents=total_cents,
-                )
-            )
-        return summaries
+        )
+    return summaries
 
 
 @app.post("/api/events", response_model=EventDetail, status_code=status.HTTP_201_CREATED)
@@ -403,9 +415,16 @@ def create_event(payload: EventCreate, request: Request) -> EventDetail:
         return _to_event_detail(event_doc)
 
 
+@app.get("/api/events/demo", response_model=EventDetail)
+def get_demo_event() -> EventDetail:
+    return _to_event_detail(get_demo_event_doc())
+
+
 @app.get("/api/events/by-code/{share_code}", response_model=EventDetail)
 def get_event_by_code(share_code: str) -> EventDetail:
     code = share_code.upper().strip()
+    if code == DEMO_SHARE_CODE:
+        return _to_event_detail(get_demo_event_doc())
     with _lock:
         _, events = _get_meta_and_events()
         for ev in events:

@@ -9,6 +9,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   install: []
+  openDemo: []
 }>()
 
 const isStandalone = computed(() => {
@@ -85,6 +86,9 @@ const isIos = computed(() => {
       <div class="onboarding-actions">
         <button type="button" class="btn btn-primary" @click="emit('close')">
           Empezar
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="emit('openDemo')">
+          Explorar perol de ejemplo
         </button>
       </div>
     </div>

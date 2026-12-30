@@ -125,6 +125,9 @@ const toastIsError = ref(false)
 let toastTimer: number | undefined
 
 const isEmptyHome = computed(() => !activeEvent.value && !loading.value && events.value.length === 0)
+const hasDemoInList = computed(() =>
+  events.value.some((ev) => ev.is_demo || ev.share_code === 'EJEMPLO'),
+)
 
 const activeTabIndex = computed(() => {
   if (activeTab.value === 'settlement') return 1
@@ -249,6 +252,13 @@ async function openEvent(eventId: number, tab: 'list' | 'settlement' | 'group' =
   } finally {
     loading.value = false
   }
+}
+
+async function openDemoEvent() {
+  if (showOnboarding.value) {
+    closeOnboarding()
+  }
+  await openEvent(0, 'list')
 }
 
 async function refreshActiveEvent(showFeedback = false) {
@@ -666,22 +676,40 @@ onUnmounted(() => {
                 Entrar con código
               </button>
             </div>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              style="margin-top: 12px"
-              @click="showOnboarding = true"
-            >
-              Cómo funciona
-            </button>
+            <div class="empty-secondary-links">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                @click="openDemoEvent"
+              >
+                Ver perol de ejemplo
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                @click="showOnboarding = true"
+              >
+                Cómo funciona
+              </button>
+            </div>
           </div>
 
           <template v-else>
-            <div class="page-head stagger-in" style="--stagger-i: 0">
-              <span class="eyebrow">
-                PEROLGO · {{ events.length }} {{ events.length === 1 ? 'EVENTO ACTIVO' : 'EVENTOS ACTIVOS' }}
-              </span>
-              <h1>Tus eventos</h1>
+            <div class="page-head page-head-row stagger-in" style="--stagger-i: 0">
+              <div>
+                <span class="eyebrow">
+                  PEROLGO · {{ events.length }} {{ events.length === 1 ? 'EVENTO ACTIVO' : 'EVENTOS ACTIVOS' }}
+                </span>
+                <h1>Tus eventos</h1>
+              </div>
+              <button
+                v-if="!hasDemoInList"
+                type="button"
+                class="btn btn-ghost btn-sm"
+                @click="openDemoEvent"
+              >
+                Ver ejemplo
+              </button>
             </div>
 
             <section class="event-grid">
@@ -698,8 +726,8 @@ onUnmounted(() => {
               >
                 <div class="event-card-head-row">
                   <span class="event-code-tag">
-                    <span v-if="idx === 0" class="event-live-dot" aria-hidden="true"></span>
-                    {{ ev.share_code }}
+                    <span v-if="idx === 0 && !ev.is_demo" class="event-live-dot" aria-hidden="true"></span>
+                    {{ ev.is_demo ? 'EJEMPLO' : ev.share_code }}
                   </span>
                   <div class="event-card-actions">
                     <button
@@ -1034,6 +1062,7 @@ onUnmounted(() => {
       :can-install-prompt="deferredInstallPrompt !== null"
       @close="closeOnboarding"
       @install="triggerInstall"
+      @open-demo="openDemoEvent"
     />
 
     <!-- Returning-user What's New Modal (shown once per release ID via localStorage) -->
