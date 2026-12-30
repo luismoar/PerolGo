@@ -2936,9 +2936,22 @@ body:has(.modal-backdrop) {
 
 .page-head-row {
   display: flex;
+  flex-direction: row;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
+}
+
+.page-head-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.page-head-row > .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .demo-banner {
