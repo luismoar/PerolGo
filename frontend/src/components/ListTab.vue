@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ITEM_CATEGORIES, type EventDetail, type ListItem } from '../types'
 import { centsToInputValue, formatCurrency, parseEuroToCents } from '../utils/format'
 import ConfirmModal from './ConfirmModal.vue'
@@ -47,9 +47,25 @@ const emit = defineEmits<{
   ]
 }>()
 
+const showAddModal = ref(false)
+const addTitleInput = ref<HTMLInputElement | null>(null)
 const newTitle = ref('')
 const newQuantity = ref('')
 const newAssignedId = ref<string>('')
+
+function openAddModal() {
+  newTitle.value = ''
+  newQuantity.value = ''
+  newAssignedId.value = ''
+  showAddModal.value = true
+  nextTick(() => {
+    addTitleInput.value?.focus()
+  })
+}
+
+function closeAddModal() {
+  showAddModal.value = false
+}
 
 const statusFilter = ref<'all' | 'pending' | 'purchased' | 'mine'>('all')
 
@@ -319,6 +335,7 @@ function handleQuickAdd() {
   newTitle.value = ''
   newQuantity.value = ''
   newAssignedId.value = ''
+  showAddModal.value = false
 }
 
 function handleTogglePurchased(item: ListItem) {
@@ -408,44 +425,7 @@ function confirmDeleteItem() {
 </script>
 
 <template>
-  <div :class="{ 'has-bulk-bar': hasSelection }">
-    <!-- Add New Item Card -->
-    <form class="card quick-add" @submit.prevent="handleQuickAdd">
-      <div class="quick-add-grid">
-        <div class="field quick-add-title">
-          <label for="item-title">Descripción</label>
-          <input
-            id="item-title"
-            v-model="newTitle"
-            class="input"
-            type="text"
-            placeholder="Ej. Carbón, ensalada, bolsas de hielo..."
-            required
-          />
-        </div>
-        <div class="field">
-          <label for="item-qty">Cantidad</label>
-          <input
-            id="item-qty"
-            v-model="newQuantity"
-            class="input"
-            type="text"
-            placeholder="Ej. 2 packs"
-          />
-        </div>
-        <div class="field">
-          <label for="item-assigned">Quién se encarga</label>
-          <select id="item-assigned" v-model="newAssignedId" class="select">
-            <option value="">Sin asignar</option>
-            <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
-              {{ p.name }}
-            </option>
-          </select>
-        </div>
-        <button type="submit" class="btn btn-primary quick-add-submit">Añadir</button>
-      </div>
-    </form>
-
+  <div class="list-tab-wrap" :class="{ 'has-bulk-bar': hasSelection }">
     <!-- Compact Filters + Multi-select toggle -->
     <div class="list-tools">
       <div class="filter-pills">
@@ -601,6 +581,88 @@ function confirmDeleteItem() {
           Comprar
         </button>
       </div>
+    </div>
+
+    <!-- Floating Signal Vermilion Add Button (only mounted inside Lista tab) -->
+    <Teleport to="body">
+      <Transition name="dock-pop" appear>
+        <button
+          v-if="!hasSelection && !showAddModal && !modalItem && !showBulkModal"
+          type="button"
+          class="btn btn-primary fab-add"
+          aria-label="Añadir artículo"
+          @click="openAddModal"
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+          Añadir artículo
+        </button>
+      </Transition>
+    </Teleport>
+
+    <!-- Add New Item Modal -->
+    <div
+      v-if="showAddModal"
+      class="modal-backdrop"
+      @click.self="closeAddModal"
+      @touchmove.self.prevent
+    >
+      <form class="modal-panel" @submit.prevent="handleQuickAdd">
+        <h3>Nuevo artículo</h3>
+
+        <div class="field">
+          <label for="item-title">Descripción</label>
+          <input
+            id="item-title"
+            ref="addTitleInput"
+            v-model="newTitle"
+            class="input"
+            type="text"
+            placeholder="Ej. Carbón, ensalada, bolsas de hielo..."
+            required
+          />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="item-qty">Cantidad</label>
+            <input
+              id="item-qty"
+              v-model="newQuantity"
+              class="input"
+              type="text"
+              placeholder="Ej. 2 packs"
+            />
+          </div>
+          <div class="field">
+            <label for="item-assigned">Quién se encarga</label>
+            <select id="item-assigned" v-model="newAssignedId" class="select">
+              <option value="">Sin asignar</option>
+              <option v-for="p in event.participants" :key="p.id" :value="String(p.id)">
+                {{ p.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" @click="closeAddModal">
+            Cancelar
+          </button>
+          <button type="submit" class="btn btn-primary">Añadir</button>
+        </div>
+      </form>
     </div>
 
     <!-- Floating Action Bar (appears automatically when 1+ pending checkboxes are selected) -->
