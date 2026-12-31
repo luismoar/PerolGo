@@ -736,13 +736,14 @@ function confirmDeleteItem() {
     </Teleport>
 
     <!-- Add New Item Modal (preselects active list: Compra or A llevar) -->
-    <div
-      v-if="showAddModal"
-      class="modal-backdrop"
-      @click.self="closeAddModal"
-      @touchmove.self.prevent
-    >
-      <form class="modal-panel" @submit.prevent="handleQuickAdd">
+    <Teleport to="body">
+      <div
+        v-if="showAddModal"
+        class="modal-backdrop"
+        @click.self="closeAddModal"
+        @touchmove.self.prevent
+      >
+        <form class="modal-panel" @submit.prevent="handleQuickAdd">
         <h3>Nuevo artículo</h3>
 
         <div class="field">
@@ -815,7 +816,8 @@ function confirmDeleteItem() {
           <button type="submit" class="btn btn-primary">Añadir</button>
         </div>
       </form>
-    </div>
+      </div>
+    </Teleport>
 
     <!-- Floating Action Bar (appears automatically when 1+ pending checkboxes are selected) -->
     <Transition name="dock-pop">
@@ -840,6 +842,7 @@ function confirmDeleteItem() {
     </Transition>
 
     <!-- Collective Purchase Modal -->
+    <Teleport to="body">
     <div v-if="showBulkModal" class="modal-backdrop" @click.self="showBulkModal = false">
       <form class="modal-panel" @submit.prevent="submitBulkPurchase">
         <h3>Compra conjunta ({{ selectedItems.length }})</h3>
@@ -996,8 +999,10 @@ function confirmDeleteItem() {
         </div>
       </form>
     </div>
+    </Teleport>
 
     <!-- Single Purchase / Edit Modal -->
+    <Teleport to="body">
     <div v-if="modalItem" class="modal-backdrop" @click.self="closeModal" @touchmove.self.prevent>
       <form
         class="modal-panel"
@@ -1182,6 +1187,7 @@ function confirmDeleteItem() {
         </div>
       </form>
     </div>
+    </Teleport>
 
     <ConfirmModal
       :open="pendingDeleteItem !== null"

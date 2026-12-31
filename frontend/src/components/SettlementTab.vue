@@ -757,6 +757,7 @@ function submitDirectExpense() {
     </template>
 
     <!-- Unified Add / Edit Expense & Ticket Modal -->
+    <Teleport to="body">
     <div v-if="showExpenseModal" class="modal-backdrop" @click.self="showExpenseModal = false" @touchmove.self.prevent>
       <form
         class="modal-panel"
@@ -943,6 +944,7 @@ function submitDirectExpense() {
         </div>
       </form>
     </div>
+    </Teleport>
 
     <ConfirmModal
       :open="pendingUndoPayment !== null"

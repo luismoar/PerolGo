@@ -2269,11 +2269,14 @@ body:has(.modal-backdrop) {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vvh, 100dvh);
   background: rgba(16, 17, 20, 0.54);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  z-index: 60;
+  z-index: 100;
   display: grid;
   place-items: center;
   padding: 20px;
@@ -2291,11 +2294,12 @@ body:has(.modal-backdrop) {
 .modal-panel {
   width: 100%;
   max-width: 460px;
-  max-height: 90dvh;
+  max-height: calc(var(--vvh, 100dvh) - 40px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  scroll-padding-block: 24px;
   background: var(--surface);
   border-radius: var(--radius-xl);
   box-shadow: 0 32px 72px rgba(16, 17, 20, 0.28);
@@ -2479,7 +2483,7 @@ body:has(.modal-backdrop) {
   font-size: 0.85rem;
   font-weight: 650;
   box-shadow: 0 18px 40px rgba(16, 17, 20, 0.28);
-  z-index: 80;
+  z-index: 120;
   animation: toastIn 0.32s var(--ease-spring) both;
 }
 
@@ -2854,8 +2858,12 @@ body:has(.modal-backdrop) {
     max-width: 100%;
     border-radius: 26px 26px 0 0;
     border-bottom: none;
-    max-height: 90dvh;
+    max-height: calc(var(--vvh, 100dvh) - 12px);
     padding: 22px 18px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  :root.keyboard-open .modal-panel {
+    padding-bottom: 16px;
   }
 
   .modal-actions {
