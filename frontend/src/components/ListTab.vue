@@ -167,13 +167,6 @@ const selectedItems = computed(() =>
   props.event.items.filter((item) => selectedIds.value.includes(item.id)),
 )
 
-const bulkPreviewPerItem = computed(() => {
-  const count = selectedItems.value.length
-  const total = parseEuroToCents(bulkAmount.value)
-  if (count === 0 || total <= 0) return 0
-  return Math.round(total / count)
-})
-
 const bulkPayerName = computed(() => {
   if (!bulkPaidById.value) return ''
   return participantMap.value.get(Number(bulkPaidById.value))?.name ?? ''
@@ -982,12 +975,6 @@ function confirmDeleteItem() {
           class="bulk-preview"
         >
           Total del ticket: <strong>{{ formatCurrency(bulkCustomTotalCents, event.currency) }}</strong><template v-if="bulkPayerName">
-            · Pagó <strong>{{ bulkPayerName }}</strong></template>.
-        </div>
-        <div v-else-if="bulkSplitMode !== 'custom' && parseEuroToCents(bulkAmount) > 0" class="bulk-preview">
-          {{ formatCurrency(parseEuroToCents(bulkAmount), event.currency) }} entre
-          {{ selectedItems.length }} artículos
-          ({{ formatCurrency(bulkPreviewPerItem, event.currency) }}/u)<template v-if="bulkPayerName">
             · Pagó <strong>{{ bulkPayerName }}</strong></template>.
         </div>
 
