@@ -10,7 +10,18 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
-from .anti_abuse import event_creation_guard
+from .anti_abuse import (
+    MAX_ITEMS_PER_EVENT,
+    MAX_PARTICIPANTS_PER_EVENT,
+    MAX_PAYMENTS_PER_EVENT,
+    SECURITY_HEADERS,
+    code_guard,
+    event_creation_guard,
+    is_blocked_spa_path,
+    lookup_guard,
+    mutation_guard,
+    validate_origin,
+)
 from .database import create_db_and_tables, engine, get_session
 from .models import PARTICIPANT_PALETTE, Event, ListItem, Participant, SettlementPayment
 from .schemas import (
@@ -61,15 +72,37 @@ allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Event-Code"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for header, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    return response
 
 
 def _get_event_or_404(session: Session, event_id: int) -> Event:
     event = session.get(Event, event_id)
     if event is None:
+        raise HTTPException(status_code=404, detail="Evento no encontrado.")
+    return event
+
+
+def _get_authorized_event_or_404(session: Session, event_id: int, request: Request) -> Event:
+    provided_code = request.headers.get("x-event-code", "").strip().upper()
+    if not provided_code:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Falta el código de acceso del evento.",
+        )
+    event = _get_event_or_404(session, event_id)
+    expected_code = str(event.share_code or "").strip().upper()
+    if not expected_code or not secrets.compare_digest(provided_code, expected_code):
         raise HTTPException(status_code=404, detail="Evento no encontrado.")
     return event
 
@@ -175,8 +208,11 @@ def health() -> dict[str, str]:
 @app.post("/api/events/lookup", response_model=list[EventSummary])
 def lookup_events(
     payload: EventLookupRequest,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> list[EventSummary]:
+    validate_origin(request)
+    lookup_guard.check(request, "Demasiadas consultas de eventos. Espera un momento.")
     normalized = {code.strip().upper() for code in payload.codes if code and code.strip()}
     if not normalized:
         return []
@@ -255,7 +291,12 @@ def create_event(
 
 
 @app.get("/api/events/by-code/{share_code}", response_model=EventDetail)
-def get_event_by_code(share_code: str, session: Session = Depends(get_session)) -> EventDetail:
+def get_event_by_code(
+    share_code: str,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> EventDetail:
+    code_guard.check(request, "Demasiados intentos de código. Espera un momento.")
     event = session.exec(
         select(Event).where(Event.share_code == share_code.upper().strip())
     ).first()
@@ -265,8 +306,12 @@ def get_event_by_code(share_code: str, session: Session = Depends(get_session)) 
 
 
 @app.get("/api/events/{event_id}", response_model=EventDetail)
-def get_event(event_id: int, session: Session = Depends(get_session)) -> EventDetail:
-    event = _get_event_or_404(session, event_id)
+def get_event(
+    event_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> EventDetail:
+    event = _get_authorized_event_or_404(session, event_id, request)
     return _build_event_detail(session, event)
 
 
@@ -274,9 +319,12 @@ def get_event(event_id: int, session: Session = Depends(get_session)) -> EventDe
 def update_event(
     event_id: int,
     payload: EventUpdate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> EventDetail:
-    event = _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    event = _get_authorized_event_or_404(session, event_id, request)
     if payload.name is not None:
         event.name = payload.name
     if payload.description is not None:
@@ -290,8 +338,14 @@ def update_event(
 
 
 @app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_event(event_id: int, session: Session = Depends(get_session)) -> Response:
-    event = _get_event_or_404(session, event_id)
+def delete_event(
+    event_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> Response:
+    validate_origin(request)
+    mutation_guard.check(request)
+    event = _get_authorized_event_or_404(session, event_id, request)
     session.delete(event)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -305,12 +359,20 @@ def delete_event(event_id: int, session: Session = Depends(get_session)) -> Resp
 def add_participant(
     event_id: int,
     payload: ParticipantCreate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> ParticipantRead:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     existing = session.exec(
         select(Participant).where(Participant.event_id == event_id)
     ).all()
+    if len(existing) >= MAX_PARTICIPANTS_PER_EVENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Límite máximo de {MAX_PARTICIPANTS_PER_EVENT} participantes por evento.",
+        )
     if any(p.name.lower() == payload.name.lower() for p in existing):
         raise HTTPException(
             status_code=409,
@@ -331,9 +393,12 @@ def add_participant(
 def remove_participant(
     event_id: int,
     participant_id: int,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> Response:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     participant = session.get(Participant, participant_id)
     if participant is None or participant.event_id != event_id:
         raise HTTPException(status_code=404, detail="Participante no encontrado.")
@@ -375,9 +440,20 @@ def remove_participant(
 def add_item(
     event_id: int,
     payload: ListItemCreate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> ListItemRead:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
+    existing_items = session.exec(
+        select(ListItem).where(ListItem.event_id == event_id)
+    ).all()
+    if len(existing_items) >= MAX_ITEMS_PER_EVENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Límite máximo de {MAX_ITEMS_PER_EVENT} artículos por evento.",
+        )
     _validate_participant_in_event(session, event_id, payload.assigned_to_id)
     _validate_participant_in_event(session, event_id, payload.paid_by_id)
     split_json = _validate_split_ids(session, event_id, payload.split_between_ids)
@@ -414,9 +490,12 @@ def update_item(
     event_id: int,
     item_id: int,
     payload: ListItemUpdate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> ListItemRead:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     item = session.get(ListItem, item_id)
     if item is None or item.event_id != event_id:
         raise HTTPException(status_code=404, detail="Artículo no encontrado.")
@@ -467,9 +546,12 @@ def update_item(
 def bulk_purchase_items(
     event_id: int,
     payload: BulkPurchaseCreate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> list[ListItemRead]:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     _validate_participant_in_event(session, event_id, payload.paid_by_id)
     split_json = _validate_split_ids(session, event_id, payload.split_between_ids)
 
@@ -551,9 +633,12 @@ def bulk_purchase_items(
 def delete_item(
     event_id: int,
     item_id: int,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> Response:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     item = session.get(ListItem, item_id)
     if item is None or item.event_id != event_id:
         raise HTTPException(status_code=404, detail="Artículo no encontrado.")
@@ -565,9 +650,10 @@ def delete_item(
 @app.get("/api/events/{event_id}/settlement", response_model=SettlementResponse)
 def get_settlement(
     event_id: int,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> SettlementResponse:
-    event = _get_event_or_404(session, event_id)
+    event = _get_authorized_event_or_404(session, event_id, request)
     participants = session.exec(
         select(Participant).where(Participant.event_id == event_id).order_by(Participant.id)
     ).all()
@@ -661,9 +747,20 @@ def get_settlement(
 def record_settlement_payment(
     event_id: int,
     payload: SettlementPaymentCreate,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> SettlementPaymentRead:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
+    existing_payments = session.exec(
+        select(SettlementPayment).where(SettlementPayment.event_id == event_id)
+    ).all()
+    if len(existing_payments) >= MAX_PAYMENTS_PER_EVENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Límite máximo de {MAX_PAYMENTS_PER_EVENT} pagos por evento.",
+        )
     _validate_participant_in_event(session, event_id, payload.from_id)
     _validate_participant_in_event(session, event_id, payload.to_id)
     if payload.from_id == payload.to_id:
@@ -701,9 +798,12 @@ def record_settlement_payment(
 def delete_settlement_payment(
     event_id: int,
     payment_id: int,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> Response:
-    _get_event_or_404(session, event_id)
+    validate_origin(request)
+    mutation_guard.check(request)
+    _get_authorized_event_or_404(session, event_id, request)
     pmt = session.get(SettlementPayment, payment_id)
     if pmt is None or pmt.event_id != event_id:
         raise HTTPException(status_code=404, detail="Pago no encontrado.")
@@ -733,5 +833,7 @@ if STATIC_DIR.is_dir():
         if full_path and candidate.is_file() and str(candidate).startswith(str(STATIC_DIR.resolve())):
             headers = NO_CACHE_HEADERS if candidate.name in NO_CACHE_FILES else None
             return FileResponse(candidate, headers=headers)
+        if is_blocked_spa_path(full_path):
+            raise HTTPException(status_code=404, detail="Ruta no encontrada.")
         return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE_HEADERS)
 

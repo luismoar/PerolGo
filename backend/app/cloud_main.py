@@ -11,7 +11,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .anti_abuse import event_creation_guard
+from .anti_abuse import (
+    MAX_ITEMS_PER_EVENT,
+    MAX_PARTICIPANTS_PER_EVENT,
+    MAX_PAYMENTS_PER_EVENT,
+    SECURITY_HEADERS,
+    code_guard,
+    event_creation_guard,
+    is_blocked_spa_path,
+    lookup_guard,
+    mutation_guard,
+    validate_origin,
+)
 from .demo_event import DEMO_EVENT_ID, DEMO_SHARE_CODE, ensure_not_demo, get_demo_event_doc
 from .firestore_store import FirestoreRestStore
 from .schemas import (
@@ -265,6 +276,25 @@ def _delete_event_doc(event_id: int) -> None:
     _save_json_state(state)
 
 
+def _extract_event_code(request: Request) -> str:
+    code = request.headers.get("x-event-code", "").strip().upper()
+    if not code:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Falta el código de acceso del evento.",
+        )
+    return code
+
+
+def _get_authorized_event_doc(event_id: int, request: Request) -> dict[str, Any]:
+    provided_code = _extract_event_code(request)
+    ev = _get_event_doc(event_id)
+    expected_code = str(ev.get("share_code", "")).strip().upper()
+    if not expected_code or not secrets.compare_digest(provided_code, expected_code):
+        raise HTTPException(status_code=404, detail="Evento no encontrado.")
+    return ev
+
+
 def _validate_participant(event_doc: dict[str, Any], participant_id: int | None) -> None:
     if participant_id is None:
         return
@@ -313,15 +343,30 @@ app = FastAPI(
     version="1.0.0",
 )
 
-raw_origins = os.getenv("CORS_ORIGINS", "*")
+DEFAULT_CORS_ORIGINS = (
+    "https://perolgo.com,"
+    "https://www.perolgo.com,"
+    "https://perolgo.cloud.run,"
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173"
+)
+raw_origins = os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
 allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Event-Code"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for header, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    return response
 
 
 @app.get("/api/health")
@@ -331,7 +376,9 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/events/lookup", response_model=list[EventSummary])
-def lookup_events(payload: EventLookupRequest) -> list[EventSummary]:
+def lookup_events(payload: EventLookupRequest, request: Request) -> list[EventSummary]:
+    validate_origin(request)
+    lookup_guard.check(request, "Demasiadas consultas de eventos. Espera un momento.")
     normalized = {code.strip().upper() for code in payload.codes if code and code.strip()}
     if not normalized:
         return []
@@ -421,7 +468,8 @@ def get_demo_event() -> EventDetail:
 
 
 @app.get("/api/events/by-code/{share_code}", response_model=EventDetail)
-def get_event_by_code(share_code: str) -> EventDetail:
+def get_event_by_code(share_code: str, request: Request) -> EventDetail:
+    code_guard.check(request, "Demasiados intentos de código. Espera un momento.")
     code = share_code.upper().strip()
     if code == DEMO_SHARE_CODE:
         return _to_event_detail(get_demo_event_doc())
@@ -434,15 +482,17 @@ def get_event_by_code(share_code: str) -> EventDetail:
 
 
 @app.get("/api/events/{event_id}", response_model=EventDetail)
-def get_event(event_id: int) -> EventDetail:
+def get_event(event_id: int, request: Request) -> EventDetail:
     with _lock:
-        return _to_event_detail(_get_event_doc(event_id))
+        return _to_event_detail(_get_authorized_event_doc(event_id, request))
 
 
 @app.patch("/api/events/{event_id}", response_model=EventDetail)
-def update_event(event_id: int, payload: EventUpdate) -> EventDetail:
+def update_event(event_id: int, payload: EventUpdate, request: Request) -> EventDetail:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         if payload.name is not None:
             ev["name"] = payload.name
         if payload.description is not None:
@@ -454,8 +504,11 @@ def update_event(event_id: int, payload: EventUpdate) -> EventDetail:
 
 
 @app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_event(event_id: int) -> Response:
+def delete_event(event_id: int, request: Request) -> Response:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
+        _get_authorized_event_doc(event_id, request)
         _delete_event_doc(event_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -465,11 +518,18 @@ def delete_event(event_id: int) -> Response:
     response_model=ParticipantRead,
     status_code=status.HTTP_201_CREATED,
 )
-def add_participant(event_id: int, payload: ParticipantCreate) -> ParticipantRead:
+def add_participant(event_id: int, payload: ParticipantCreate, request: Request) -> ParticipantRead:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
         meta, _ = _get_meta_and_events()
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         existing = ev["participants"]
+        if len(existing) >= MAX_PARTICIPANTS_PER_EVENT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Límite máximo de {MAX_PARTICIPANTS_PER_EVENT} participantes por evento.",
+            )
         if any(p["name"].lower() == payload.name.lower() for p in existing):
             raise HTTPException(
                 status_code=409,
@@ -493,9 +553,11 @@ def add_participant(event_id: int, payload: ParticipantCreate) -> ParticipantRea
     "/api/events/{event_id}/participants/{participant_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def remove_participant(event_id: int, participant_id: int) -> Response:
+def remove_participant(event_id: int, participant_id: int, request: Request) -> Response:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         if not any(p["id"] == participant_id for p in ev["participants"]):
             raise HTTPException(status_code=404, detail="Participante no encontrado.")
         ev["participants"] = [p for p in ev["participants"] if p["id"] != participant_id]
@@ -523,10 +585,17 @@ def remove_participant(event_id: int, participant_id: int) -> Response:
     response_model=ListItemRead,
     status_code=status.HTTP_201_CREATED,
 )
-def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
+def add_item(event_id: int, payload: ListItemCreate, request: Request) -> ListItemRead:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
         meta, _ = _get_meta_and_events()
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
+        if len(ev["items"]) >= MAX_ITEMS_PER_EVENT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Límite máximo de {MAX_ITEMS_PER_EVENT} artículos por evento.",
+            )
         _validate_participant(ev, payload.assigned_to_id)
         _validate_participant(ev, payload.paid_by_id)
         split_ids = _validate_split_ids(ev, payload.split_between_ids)
@@ -560,9 +629,11 @@ def add_item(event_id: int, payload: ListItemCreate) -> ListItemRead:
 
 
 @app.patch("/api/events/{event_id}/items/{item_id}", response_model=ListItemRead)
-def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListItemRead:
+def update_item(event_id: int, item_id: int, payload: ListItemUpdate, request: Request) -> ListItemRead:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         item = next((i for i in ev["items"] if i["id"] == item_id), None)
         if item is None:
             raise HTTPException(status_code=404, detail="Artículo no encontrado.")
@@ -610,9 +681,11 @@ def update_item(event_id: int, item_id: int, payload: ListItemUpdate) -> ListIte
 
 
 @app.post("/api/events/{event_id}/items/bulk-purchase", response_model=list[ListItemRead])
-def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[ListItemRead]:
+def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate, request: Request) -> list[ListItemRead]:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         _validate_participant(ev, payload.paid_by_id)
         split_ids = _validate_split_ids(ev, payload.split_between_ids)
 
@@ -686,9 +759,11 @@ def bulk_purchase_items(event_id: int, payload: BulkPurchaseCreate) -> list[List
     "/api/events/{event_id}/items/{item_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def delete_item(event_id: int, item_id: int) -> Response:
+def delete_item(event_id: int, item_id: int, request: Request) -> Response:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         if not any(i["id"] == item_id for i in ev["items"]):
             raise HTTPException(status_code=404, detail="Artículo no encontrado.")
         ev["items"] = [i for i in ev["items"] if i["id"] != item_id]
@@ -697,9 +772,9 @@ def delete_item(event_id: int, item_id: int) -> Response:
 
 
 @app.get("/api/events/{event_id}/settlement", response_model=SettlementResponse)
-def get_settlement(event_id: int) -> SettlementResponse:
+def get_settlement(event_id: int, request: Request) -> SettlementResponse:
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         participants = sorted(ev["participants"], key=lambda p: p["id"])
         items = [
             i
@@ -785,10 +860,21 @@ def get_settlement(event_id: int) -> SettlementResponse:
     response_model=SettlementPaymentRead,
     status_code=status.HTTP_201_CREATED,
 )
-def record_settlement_payment(event_id: int, payload: SettlementPaymentCreate) -> SettlementPaymentRead:
+def record_settlement_payment(
+    event_id: int,
+    payload: SettlementPaymentCreate,
+    request: Request,
+) -> SettlementPaymentRead:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
         meta, _ = _get_meta_and_events()
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
+        if len(ev.get("payments", [])) >= MAX_PAYMENTS_PER_EVENT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Límite máximo de {MAX_PAYMENTS_PER_EVENT} pagos por evento.",
+            )
         _validate_participant(ev, payload.from_id)
         _validate_participant(ev, payload.to_id)
         if payload.from_id == payload.to_id:
@@ -823,9 +909,11 @@ def record_settlement_payment(event_id: int, payload: SettlementPaymentCreate) -
     "/api/events/{event_id}/settlement/payments/{payment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def delete_settlement_payment(event_id: int, payment_id: int) -> Response:
+def delete_settlement_payment(event_id: int, payment_id: int, request: Request) -> Response:
+    validate_origin(request)
+    mutation_guard.check(request)
     with _lock:
-        ev = _get_event_doc(event_id)
+        ev = _get_authorized_event_doc(event_id, request)
         existing = ev.get("payments", [])
         if not any(p["id"] == payment_id for p in existing):
             raise HTTPException(status_code=404, detail="Pago no encontrado.")
@@ -855,4 +943,6 @@ if STATIC_DIR.is_dir():
         if full_path and candidate.is_file() and str(candidate).startswith(str(STATIC_DIR.resolve())):
             headers = NO_CACHE_HEADERS if candidate.name in NO_CACHE_FILES else None
             return FileResponse(candidate, headers=headers)
+        if is_blocked_spa_path(full_path):
+            raise HTTPException(status_code=404, detail="Ruta no encontrada.")
         return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE_HEADERS)

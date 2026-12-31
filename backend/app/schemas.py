@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ItemType = Literal["buy", "bring"]
+MAX_AMOUNT_CENTS = 10_000_000  # 100.000,00 €
 
 
 class ParticipantCreate(BaseModel):
@@ -38,8 +39,8 @@ class ListItemCreate(BaseModel):
     assigned_to_id: int | None = None
     purchased: bool = False
     paid_by_id: int | None = None
-    amount_cents: int = Field(default=0, ge=0)
-    split_between_ids: list[int] | None = None
+    amount_cents: int = Field(default=0, ge=0, le=MAX_AMOUNT_CENTS)
+    split_between_ids: list[int] | None = Field(default=None, max_length=50)
 
     @field_validator("title")
     @classmethod
@@ -59,8 +60,8 @@ class ListItemUpdate(BaseModel):
     assigned_to_id: int | None = None
     purchased: bool | None = None
     paid_by_id: int | None = None
-    amount_cents: int | None = Field(default=None, ge=0)
-    split_between_ids: list[int] | None = None
+    amount_cents: int | None = Field(default=None, ge=0, le=MAX_AMOUNT_CENTS)
+    split_between_ids: list[int] | None = Field(default=None, max_length=50)
 
     @field_validator("title")
     @classmethod
@@ -94,13 +95,23 @@ class ListItemRead(BaseModel):
 
 
 class BulkPurchaseCreate(BaseModel):
-    item_ids: list[int] = Field(min_length=1)
+    item_ids: list[int] = Field(min_length=1, max_length=100)
     paid_by_id: int | None = None
-    amount_cents: int = Field(ge=0)
+    amount_cents: int = Field(ge=0, le=MAX_AMOUNT_CENTS)
     group_label: str = Field(default="", max_length=60)
-    split_between_ids: list[int] | None = None
+    split_between_ids: list[int] | None = Field(default=None, max_length=50)
     item_amounts_cents: dict[int, int] | None = None
     item_split_between_ids: dict[int, list[int] | None] | None = None
+
+    @field_validator("item_amounts_cents")
+    @classmethod
+    def validate_item_amounts(cls, value: dict[int, int] | None) -> dict[int, int] | None:
+        if value is None:
+            return None
+        for amount in value.values():
+            if amount < 0 or amount > MAX_AMOUNT_CENTS:
+                raise ValueError("El importe de cada artículo debe estar entre 0 y 100.000,00 €.")
+        return value
 
 
 class EventCreate(BaseModel):
@@ -194,7 +205,7 @@ class TransferInstruction(BaseModel):
 class SettlementPaymentCreate(BaseModel):
     from_id: int
     to_id: int
-    amount_cents: int = Field(ge=1)
+    amount_cents: int = Field(ge=1, le=MAX_AMOUNT_CENTS)
 
 
 class SettlementPaymentRead(BaseModel):
