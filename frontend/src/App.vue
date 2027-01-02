@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './api'
 import ConfirmModal from './components/ConfirmModal.vue'
 import GroupTab from './components/GroupTab.vue'
+import InstallBanner from './components/InstallBanner.vue'
+import InstallGuideModal from './components/InstallGuideModal.vue'
 import ListTab from './components/ListTab.vue'
 import OnboardingModal from './components/OnboardingModal.vue'
 import PrivacyModal from './components/PrivacyModal.vue'
@@ -14,7 +16,9 @@ import { formatCurrency, getInitials } from './utils/format'
 import { shareOrCopy } from './utils/share'
 import {
   buildEventShareUrl,
+  dismissInstallBanner,
   getMyParticipantId,
+  hasDismissedInstallBanner,
   hasSeenOnboarding,
   hasSeenRelease,
   loadSavedCodes,
@@ -59,10 +63,21 @@ const pendingForget = ref<{ code: string; name: string } | null>(null)
 const showOnboarding = ref(false)
 const showWhatsNew = ref(false)
 const showPrivacy = ref(false)
+const showInstallGuide = ref(false)
 const updateAvailable = ref(false)
 const pendingBuildId = ref<string | null>(null)
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 const deferredInstallPrompt = ref<InstallPromptEvent | null>(null)
+
+function detectStandalone(): boolean {
+  if (typeof window === 'undefined') return false
+  const nav = window.navigator as Navigator & { standalone?: boolean }
+  return window.matchMedia?.('(display-mode: standalone)').matches || nav.standalone === true
+}
+
+const isStandalone = ref(detectStandalone())
+const installBannerDismissed = ref(hasDismissedInstallBanner())
+const showInstallBanner = computed(() => !isStandalone.value && !installBannerDismissed.value)
 
 function closeOnboarding() {
   markOnboardingSeen()
@@ -96,7 +111,8 @@ function hasAnyModalOpen(): boolean {
     pendingForget.value !== null ||
     showOnboarding.value ||
     showWhatsNew.value ||
-    showPrivacy.value
+    showPrivacy.value ||
+    showInstallGuide.value
   ) {
     return true
   }
@@ -133,13 +149,34 @@ async function maybeCheckForUpdate(force = false, allowAutoReload = false): Prom
 async function triggerInstall() {
   if (!deferredInstallPrompt.value) return
   await deferredInstallPrompt.value.prompt()
-  await deferredInstallPrompt.value.userChoice
+  const choice = await deferredInstallPrompt.value.userChoice
+  if (choice.outcome === 'accepted') {
+    isStandalone.value = true
+  }
   deferredInstallPrompt.value = null
+}
+
+async function handleBannerInstall() {
+  if (deferredInstallPrompt.value) {
+    await triggerInstall()
+    return
+  }
+  showInstallGuide.value = true
+}
+
+function handleDismissInstallBanner() {
+  dismissInstallBanner()
+  installBannerDismissed.value = true
 }
 
 function handleBeforeInstallPrompt(event: Event) {
   event.preventDefault()
   deferredInstallPrompt.value = event as InstallPromptEvent
+}
+
+function handleAppInstalled() {
+  isStandalone.value = true
+  deferredInstallPrompt.value = null
 }
 
 // Toast
@@ -594,6 +631,7 @@ async function handleVisibilityChange() {
 onMounted(async () => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+  window.addEventListener('appinstalled', handleAppInstalled)
 
   const params = new URLSearchParams(window.location.search)
   const urlCode = params.get('code')
@@ -634,6 +672,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+  window.removeEventListener('appinstalled', handleAppInstalled)
 })
 </script>
 
@@ -822,6 +861,13 @@ onUnmounted(() => {
               </div>
             </section>
           </template>
+
+          <InstallBanner
+            v-if="!loading && showInstallBanner"
+            :style="{ '--stagger-i': events.length + 1 }"
+            @install="handleBannerInstall"
+            @dismiss="handleDismissInstallBanner"
+          />
         </div>
 
         <!-- Event Detail View -->
@@ -1118,6 +1164,9 @@ onUnmounted(() => {
 
     <!-- Privacy Policy Modal -->
     <PrivacyModal :open="showPrivacy" @close="closePrivacy" />
+
+    <!-- Add to Home Screen Guide Modal (iOS / fallback browsers) -->
+    <InstallGuideModal :open="showInstallGuide" @close="showInstallGuide = false" />
 
     <!-- Toast -->
     <div v-if="toastMessage" class="toast" :class="{ error: toastIsError }" role="status">

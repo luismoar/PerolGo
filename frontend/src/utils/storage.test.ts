@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildEventShareUrl,
+  dismissInstallBanner,
   getMyParticipantId,
+  hasDismissedInstallBanner,
   hasSeenOnboarding,
   hasSeenRelease,
   loadSavedCodes,
@@ -75,5 +77,12 @@ describe('storage utilities', () => {
 
     setMyParticipantId('ELPY3H', null, store)
     expect(getMyParticipantId('ELPY3H', store)).toBeNull()
+  })
+
+  it('tracks whether the install banner has been dismissed', () => {
+    const store = createMemoryStorage()
+    expect(hasDismissedInstallBanner(store)).toBe(false)
+    dismissInstallBanner(store)
+    expect(hasDismissedInstallBanner(store)).toBe(true)
   })
 })

@@ -153,3 +153,23 @@ export function setMyParticipantId(
     // Ignore quota/security errors
   }
 }
+
+const INSTALL_BANNER_DISMISSED_KEY = 'perolgo_install_banner_dismissed'
+
+export function hasDismissedInstallBanner(storage: Storage | null = getStorage()): boolean {
+  if (!storage) return false
+  try {
+    return storage.getItem(INSTALL_BANNER_DISMISSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function dismissInstallBanner(storage: Storage | null = getStorage()): void {
+  try {
+    storage?.setItem(INSTALL_BANNER_DISMISSED_KEY, '1')
+  } catch {
+    // Ignore quota/security errors
+  }
+}
+
